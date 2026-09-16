@@ -22,6 +22,20 @@ export class PropertiesController {
     if (q.max_price_kobo) { params.push(+q.max_price_kobo); where += ` AND p.base_nightly_rate_kobo<=$${params.length}`; }
     if (q.guests) { params.push(+q.guests); where += ` AND p.max_guests>=$${params.length}`; }
     if (q.instant_only === 'true') where += ` AND p.booking_mode='instant'`;
+    // Date-aware search: enforce min/max nights + advance notice, and exclude
+    // properties with overlapping blocking bookings or owner blocks (§8.4: calendar
+    // is derived live from bookings, never manually toggled for booked dates).
+    if (q.check_in && q.check_out) {
+      const nights = Math.round((new Date(q.check_out).getTime() - new Date(q.check_in).getTime()) / 86400000);
+      if (nights >= 1) {
+        params.push(q.check_in, q.check_out);
+        const ci = params.length - 1, co = params.length;
+        where += ` AND p.min_nights <= ${nights} AND (p.max_nights IS NULL OR p.max_nights >= ${nights})`;
+        where += ` AND EXTRACT(EPOCH FROM ($${ci}::date - now()))/3600 >= p.advance_notice_hours`;
+        where += ` AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.property_id=p.id AND b.status IN ('confirmed','checked_in','pending_payment_confirmation','reserved_unpaid') AND b.date_range && daterange($${ci}::date, $${co}::date, '[)'))`;
+        where += ` AND NOT EXISTS (SELECT 1 FROM availability_blocks ab WHERE ab.property_id=p.id AND daterange(ab.start_date, ab.end_date, '[]') && daterange($${ci}::date, $${co}::date, '[)'))`;
+      }
+    }
     const { rows } = await this.db.query(
       `SELECT p.*, l.city, l.neighborhood, l.state,
         -- Approximate pre-booking position (~1km grid): exact address/geo_point never leave the server (§7.3).
@@ -101,12 +115,13 @@ export class PropertiesController {
 
   @Post(':id/media')
   @UseGuards(JwtGuard)
-  async addMedia(@Req() req: any, @Param('id') id: string, @Body() b: { media_type: 'photo'|'video'; key: string; display_order?: number; is_cover?: boolean }) {
+  async addMedia(@Req() req: any, @Param('id') id: string, @Body() b: { media_type: 'photo'|'video'; key: string; display_order?: number; is_cover?: boolean; duration_seconds?: number }) {
     await this.assertOwner(req.user.sub, id);
+    if (b.media_type === 'video' && (b.duration_seconds === undefined || b.duration_seconds > 60)) throw new BadRequestException('video_max_60s');
     const url = this.storage.publicUrl(b.key);
     const { rows } = await this.db.query(
-      `INSERT INTO property_media (property_id, media_type, url, display_order, is_cover) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [id, b.media_type, url, b.display_order ?? 0, !!b.is_cover],
+      `INSERT INTO property_media (property_id, media_type, url, display_order, is_cover, duration_seconds) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [id, b.media_type, url, b.display_order ?? 0, !!b.is_cover, b.duration_seconds ?? null],
     );
     await this.queues.enqueueMediaCompress(id, rows[0].id);
     return rows[0];

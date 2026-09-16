@@ -1,4 +1,4 @@
-import { Body, Controller, Inject, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Inject, Post, Req, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
 import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
@@ -85,9 +85,35 @@ export class AuthController {
     return { access_token: token, user: { id: user.id, phone_number: user.phone_number, full_name: user.full_name } };
   }
 
+  // Google social sign-in (§7.1). Requires GOOGLE_CLIENT_ID (live gate — without it,
+  // 400 provider_not_configured). ID token verified server-side against Google's
+  // tokeninfo; aud must match our client. New users are created linked by email
+  // with a GOOGLE_<sub> phone placeholder (phone OTP can attach a real number later).
+  // Apple sign-in stays pending (needs Apple Services ID + key).
+  @Post('google')
+  async google(@Body() body: { id_token: string }) {
+    const clientId = process.env.GOOGLE_CLIENT_ID ?? '';
+    if (!clientId) throw new BadRequestException('provider_not_configured');
+    if (!body.id_token) throw new BadRequestException('id_token_required');
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${body.id_token}`);
+    if (!res.ok) throw new UnauthorizedException('bad_google_token');
+    const info: any = await res.json();
+    if (info.aud !== clientId) throw new UnauthorizedException('bad_audience');
+    const email = String(info.email ?? '');
+    if (!email) throw new BadRequestException('email_required');
+    let user = (await this.db.query(`SELECT id, phone_number, full_name FROM users WHERE email=$1`, [email])).rows[0];
+    if (!user) {
+      user = (await this.db.query(
+        `INSERT INTO users (phone_number, email, full_name) VALUES ($1,$2,$3) RETURNING id, phone_number, full_name`,
+        [`GOOGLE_${info.sub}`, email, info.name ?? 'Guest'],
+      )).rows[0];
+    }
+    const token = await this.jwt.signAsync({ sub: user.id });
+    return { access_token: token, user };
+  }
+
   @Post('role')
-  async myRoles(@Req() req: any) {
-    const userId = (req as any).user?.sub ?? (req as any).user?.id;
+  async myRoles(@Req() req: any) {    const userId = (req as any).user?.sub ?? (req as any).user?.id;
     if (!userId) throw new UnauthorizedException('no_session');
     const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [userId])).rows[0] ?? null;
     return { guest: true, owner, can_switch: !!owner && owner.onboarding_status === 'approved' };

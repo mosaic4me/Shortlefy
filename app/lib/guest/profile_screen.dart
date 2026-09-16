@@ -12,6 +12,18 @@ class _PState extends ConsumerState<ProfileScreen> {
   final kycCtl = TextEditingController();
   String kycType = 'nin';
   String kycMsg = '';
+  String currency = 'NGN';
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+      try {
+        final me = await api.get('/account/me');
+        if (mounted) setState(() => currency = me['display_currency'] ?? 'NGN');
+      } catch (_) {}
+    });
+  }
   Future<void> _verify() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
@@ -34,6 +46,14 @@ class _PState extends ConsumerState<ProfileScreen> {
         const SizedBox(height: 16),
         const Text('Role switcher — one account, guest + owner profiles.'),
         DropdownButton<AppRole>(value: role, items: const [DropdownMenuItem(value: AppRole.guest, child: Text('Guest')), DropdownMenuItem(value: AppRole.owner, child: Text('Owner')), DropdownMenuItem(value: AppRole.admin, child: Text('Admin'))], onChanged: (v) { if (v != null) ref.read(roleProvider.notifier).state = v; }),
+        const SizedBox(height: 16),
+        const Text('Display currency (cosmetic only — all charges NGN).'),
+        DropdownButton<String>(value: currency, items: const [DropdownMenuItem(value: 'NGN', child: Text('NGN ₦')), DropdownMenuItem(value: 'USD', child: Text('USD \$')), DropdownMenuItem(value: 'GBP', child: Text('GBP £')), DropdownMenuItem(value: 'EUR', child: Text('EUR €'))], onChanged: (v) async {
+          if (v == null) return;
+          final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+          await api.patch('/account/preferences', {'display_currency': v});
+          setState(() => currency = v);
+        }),
         const SizedBox(height: 16),
         const Text('Privacy (NDPA): request deletion of your data.'),
         TextButton(onPressed: () async {

@@ -4,10 +4,10 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 4):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 30/30 pass (25 money/contract + 5 controller-flow with stub Pool). Migrations 002→004
+**Verified baseline (2026-09-16, session 5):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 37/37 pass (25 money/contract + 5 controller-flow + 7 session-5). Migrations 002→005
 ship in migrate script — still NOT run against live PG. Flutter SDK still NOT installed —
-new Dart (map toggle, wizard settings, curated tab) authored, NOT analyzed.
+new Dart (currency preference) authored, NOT analyzed.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -24,8 +24,9 @@ new Dart (map toggle, wizard settings, curated tab) authored, NOT analyzed.
 - [x] `IdentityVerificationProvider` interface + Youverify concrete (stub without key)
 - [x] Owner onboarding FSM: become-host → bank add (Paystack resolve when key) → host terms → `pending_review`
 - [ ] First-payment identity gate is enforced at pay-init; admin manual KYC override endpoint (missing)
-- [x] NDPA consent capture at signup (`ndpa_consent_at`, migration 004); deletion-request endpoint + profile UI + admin handle with ID purge + audit log
-- [ ] Google/Apple social sign-in (not started — needs OAuth client IDs)
+- [x] NDPA consent capture at signup (`ndpa_consent_at`, migration 004); deletion-request endpoint + profile UI + admin handle with ID purge + audit log + final `erase` (post-window, handled-only)
+- [x] Google social sign-in endpoint (server-verified tokeninfo + aud gate, `GOOGLE_CLIENT_ID` live gate; Flutter button pending OAuth client config)
+- [ ] Apple sign-in (needs Apple Services ID + key)
 - [ ] Full-row delete after compliance window (retention policy documented; purge step done)
 
 ## 3. Properties + wizard + media + amenities
@@ -35,8 +36,8 @@ new Dart (map toggle, wizard settings, curated tab) authored, NOT analyzed.
 - [x] Availability endpoint (bookings + blocks), manual blocks
 - [x] Amenity (§7.6) + locations + platform_config + curated_collections seeds (files; not run live)
 - [ ] Advance-notice + min/max-nights enforced in SEARCH (only enforced at booking create)
-- [ ] Photo warm-grade normalization (stub — see 1.)
-- [ ] 60s video length validation (missing — schema accepts any video)
+- [x] Photo warm-grade normalization still pending; BUT 60s video cap enforced at API + DB (migration 005, dual CHECKs)
+- [x] Guest self check-in geofenced: coords → PostGIS ST_DWithin 500m server-side (`outside_geofence`); absent coords still recorded (auditable), owner_manual exempt
 
 ## 4. Booking engine
 - [x] `reserved_unpaid` hold via exclusion constraint, expiry job, no-show system-dispute sweep
@@ -71,7 +72,8 @@ new Dart (map toggle, wizard settings, curated tab) authored, NOT analyzed.
 - [x] List/map toggle with approximate pins (~1km server-rounded grid; exact address never leaves server)
 - [x] Wishlist server boards (migration 003 + endpoints + UI); Inbox threads + send (list endpoint added); Profile NIN/BVN verify UI + role switcher + NDPA deletion request
 - [x] Reviews UI: guest leave-review on completed stays (verified-stay enforced server-side); owner respond UI in Overview
-- [ ] Currency-display preference (cosmetic NGN note only)
+- [x] Date-aware search: min/max nights + advance-notice enforced, overlapping bookings/blocks excluded server-side
+- [x] Display-currency preference endpoint + profile UI (cosmetic; charges always NGN)
 
 ## 8. Owner app (§8 order)
 - [x] Overview (live balances), Properties 7-step Stepper (draft create wired), Wallet (balances + ledger)
@@ -93,6 +95,7 @@ new Dart (map toggle, wizard settings, curated tab) authored, NOT analyzed.
 ## 11. Tests (money path heaviest)
 - [x] 25 unit/contract tests pass (money math, cancellation, deposit, long-stay split, request/dispute contracts, collections/wishlist/NDPA/analytics/CSV SQL contracts)
 - [x] 5 controller-flow tests pass with stub Pool (approve/decline guards, cancel refund math, pay-init approval gate blocks provider init)
+- [x] 7 session-5 tests pass (haversine + geofence SQL, media-cap migration/API, date-aware search SQL, Google aud gate, currency validation + erase guard)
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

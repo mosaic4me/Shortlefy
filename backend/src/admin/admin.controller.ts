@@ -152,4 +152,16 @@ export class AdminController {
     await this.db.query(`DELETE FROM curated_collection_properties WHERE collection_id=$1 AND property_id=$2`, [id, b.property_id]);
     return { ok: true };
   }
+
+  // Final erasure after the compliance window (§15.4): deletes the account row
+  // (cascades owner profile, boards, notifications). Only after a handled request.
+  @Post('deletion-requests/:id/erase')
+  async erase(@Req() req: any, @Param('id') id: string) {
+    await this.assertAdmin(req.user.sub);
+    const d = (await this.db.query(`SELECT * FROM deletion_requests WHERE id=$1`, [id])).rows[0];
+    if (!d || d.status !== 'handled') throw new BadRequestException('handle_first');
+    await this.db.query(`DELETE FROM users WHERE id=$1`, [d.user_id]);
+    await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'ndpa.erase','deletion_requests',$2,'{}')`, [req.user.sub, id]);
+    return { ok: true };
+  }
 }

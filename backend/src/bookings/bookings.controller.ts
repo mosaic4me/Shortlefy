@@ -91,7 +91,7 @@ export class BookingsController {
   }
 
   @Post(':id/check-in')
-  async checkIn(@Req() req: any, @Param('id') id: string, @Body() b: { method?: 'guest_geofence' | 'owner_manual' }) {
+  async checkIn(@Req() req: any, @Param('id') id: string, @Body() b: { method?: 'guest_geofence' | 'owner_manual'; lat?: number; lng?: number }) {
     const bk = (await this.db.query(`SELECT b.*, p.owner_profile_id FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [id])).rows[0];
     if (!bk) throw new BadRequestException('not_found');
     const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
@@ -101,7 +101,16 @@ export class BookingsController {
     if (bk.status !== 'confirmed') throw new BadRequestException('must_be_confirmed');
     // 24h clock starts from THIS timestamp, not scheduled date (§4.3). First event wins.
     if (bk.checked_in_at) return bk;
-    const method = isGuest ? 'guest_geofence' : 'owner_manual';
+    const method = b.method ?? (isGuest ? 'guest_geofence' : 'owner_manual');
+    // Geofence (§4.3): guest self check-in with coords must be within 500m of the
+    // property (PostGIS geography, server-side). Coords optional — absent coords
+    // still record the event (method auditable); owner_manual is always exempt.
+    if (method === 'guest_geofence' && b.lat !== undefined && b.lng !== undefined) {
+      const near = (await this.db.query(
+        `SELECT 1 FROM properties WHERE id=$1 AND ST_DWithin(geo_point, ST_SetSRID(ST_MakePoint($2,$3),4326)::geography, 500)`,
+        [bk.property_id, +b.lng, +b.lat])).rows[0];
+      if (!near) throw new BadRequestException('outside_geofence');
+    }
     const { rows } = await this.db.query(
       `UPDATE bookings SET status='checked_in', checked_in_at=now(), checked_in_method=$2, updated_at=now() WHERE id=$1 RETURNING *`, [id, b.method ?? method]);
     // Seed wallet pending entries with available_at = checked_in + 24h for the

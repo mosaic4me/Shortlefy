@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Patch, Post, Req, UseGuards, BadRequestException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module';
 import { JwtGuard } from '../auth/jwt.guard';
@@ -22,6 +22,19 @@ export class AccountController {
   @Get('deletion-request')
   async myRequest(@Req() req: any) {
     return (await this.db.query(`SELECT * FROM deletion_requests WHERE user_id=$1 ORDER BY requested_at DESC LIMIT 1`, [req.user.sub])).rows[0] ?? null;
+  }
+
+  // Display currency is cosmetic only; all charges are NGN (§7.1).
+  @Get('me')
+  async me(@Req() req: any) {
+    return (await this.db.query(`SELECT id, phone_number, email, full_name, display_currency, identity_status FROM users WHERE id=$1`, [req.user.sub])).rows[0];
+  }
+
+  @Patch('preferences')
+  async preferences(@Req() req: any, @Body() b: { display_currency?: string }) {
+    if (b.display_currency !== undefined && !/^[A-Z]{3}$/.test(b.display_currency)) throw new BadRequestException('bad_currency');
+    const { rows } = await this.db.query(`UPDATE users SET display_currency=COALESCE($2, display_currency), updated_at=now() WHERE id=$1 RETURNING id, display_currency`, [req.user.sub, b.display_currency ?? null]);
+    return rows[0];
   }
 }
 
