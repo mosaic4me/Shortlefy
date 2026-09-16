@@ -14,7 +14,15 @@ class _AState extends ConsumerState<AdminShell> {
   Map<String, dynamic>? queue;
   List<dynamic> bookings = [];
   List<dynamic> disputes = [];
+  List<dynamic> config = [];
+  Map<String, dynamic>? analytics;
+  List<dynamic> users = [];
   final reasonCtl = TextEditingController();
+  final resolutionCtl = TextEditingController();
+  final keyCtl = TextEditingController();
+  final valCtl = TextEditingController();
+  final userQCtl = TextEditingController();
+  String resolveAction = 'release_owner';
 
   Future<void> _load(int tab) async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
@@ -22,6 +30,9 @@ class _AState extends ConsumerState<AdminShell> {
       if (tab == 0) queue = Map<String, dynamic>.from(await api.get('/admin/verification-queue') as Map);
       if (tab == 1) { final m = Map<String, dynamic>.from(await api.get('/admin/bookings') as Map); bookings = m['bookings'] as List? ?? []; }
       if (tab == 2) disputes = await api.get('/admin/disputes') as List? ?? [];
+      if (tab == 3) config = await api.get('/admin/config') as List? ?? [];
+      if (tab == 4) analytics = Map<String, dynamic>.from(await api.get('/admin/analytics') as Map);
+      if (tab == 5) users = await api.get('/admin/users?q=${userQCtl.text}') as List? ?? [];
     } catch (_) {}
     setState(() {});
   }
@@ -31,6 +42,12 @@ class _AState extends ConsumerState<AdminShell> {
     final path = kind == 'owner' ? '/admin/owners/$id/decision' : '/admin/properties/$id/decision';
     await api.post(path, {'approve': approve, 'reason': approve ? null : (reasonCtl.text.isEmpty ? 'Not eligible' : reasonCtl.text)});
     _load(0);
+  }
+
+  Future<void> _resolve(String id) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    await api.post('/admin/disputes/$id/resolve', {'action': resolveAction, 'resolution': resolutionCtl.text});
+    _load(2);
   }
 
   @override void initState() { super.initState(); _load(0); }
@@ -47,6 +64,9 @@ class _AState extends ConsumerState<AdminShell> {
             NavigationRailDestination(icon: Icon(Icons.verified), label: Text('Verify')),
             NavigationRailDestination(icon: Icon(Icons.monitor), label: Text('Bookings')),
             NavigationRailDestination(icon: Icon(Icons.gavel), label: Text('Disputes')),
+            NavigationRailDestination(icon: Icon(Icons.settings), label: Text('Config')),
+            NavigationRailDestination(icon: Icon(Icons.analytics), label: Text('Stats')),
+            NavigationRailDestination(icon: Icon(Icons.people), label: Text('Users')),
           ]),
         Expanded(child: Padding(padding: const EdgeInsets.all(20), child: ListView(children: [
           if (i == 0) ...[
@@ -65,7 +85,30 @@ class _AState extends ConsumerState<AdminShell> {
               ])),
           ],
           if (i == 1) for (final b in bookings) ListTile(title: Text(b['booking_code'] ?? ''), subtitle: Text(b['status'] ?? '')),
-          if (i == 2) for (final d in disputes) ListTile(title: Text(d['category'] ?? ''), subtitle: Text(d['status'] ?? '')),
+          if (i == 2) ...[
+            TextField(controller: resolutionCtl, decoration: const InputDecoration(hintText: 'Resolution note (logged to audit)')),
+            DropdownButton<String>(value: resolveAction, items: const [DropdownMenuItem(value: 'release_owner', child: Text('Release to owner')), DropdownMenuItem(value: 'refund_guest_full', child: Text('Refund guest full')), DropdownMenuItem(value: 'refund_guest_partial', child: Text('Refund guest partial')), DropdownMenuItem(value: 'split', child: Text('Split')), DropdownMenuItem(value: 'escalate', child: Text('Escalate'))], onChanged: (v) => setState(() => resolveAction = v!)),
+            for (final d in disputes) ListTile(title: Text(d['category'] ?? ''), subtitle: Text(d['status'] ?? ''), trailing: IconButton(icon: const Icon(Icons.gavel), onPressed: () => _resolve(d['id']))),
+          ],
+          if (i == 3) ...[
+            for (final c in config) ListTile(title: Text(c['key'] ?? ''), subtitle: Text('${c['value']}')),
+            Row(children: [Expanded(child: TextField(controller: keyCtl, decoration: const InputDecoration(hintText: 'key'))), Expanded(child: TextField(controller: valCtl, decoration: const InputDecoration(hintText: 'value (number)'))),
+              IconButton(icon: const Icon(Icons.save), onPressed: () async {
+                final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                await api.post('/admin/config', {'key': keyCtl.text, 'value': num.tryParse(valCtl.text) ?? valCtl.text});
+                _load(3);
+              })]),
+          ],
+          if (i == 4) Text('GMV ${analytics?['gmv_kobo']} · active ${analytics?['active_properties']} · bookings ${analytics?['bookings']} · dispute rate ${analytics?['dispute_rate']}'),
+          if (i == 5) ...[
+            Row(children: [Expanded(child: TextField(controller: userQCtl, decoration: const InputDecoration(hintText: 'Search name/phone'))), IconButton(icon: const Icon(Icons.search), onPressed: () => _load(5))]),
+            for (final u in users) ListTile(title: Text(u['full_name'] ?? ''), subtitle: Text('${u['phone_number']} · ${u['identity_status']}'),
+              trailing: IconButton(icon: Icon((u['is_suspended'] == true) ? Icons.lock_open : Icons.lock), onPressed: () async {
+                final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                await api.post("/admin/users/${u['id']}/suspend", {'suspended': u['is_suspended'] != true});
+                _load(5);
+              })),
+          ],
         ]))),
       ]),
     );

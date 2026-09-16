@@ -1,0 +1,50 @@
+import { Body, Controller, Get, Inject, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Pool } from 'pg';
+import { PG_POOL } from '../database/database.module';
+import { JwtGuard } from '../auth/jwt.guard';
+
+// NDPA (§15.4): consent captured at signup; retention = active account + compliance
+// window; deletion-request flow. ID-document purge on handled deletion is executed
+// by this endpoint (identity_* fields nulled); full row delete on admin confirm.
+@Controller('account')
+@UseGuards(JwtGuard)
+export class AccountController {
+  constructor(@Inject(PG_POOL) private db: Pool) {}
+
+  @Post('deletion-request')
+  async requestDeletion(@Req() req: any) {
+    const existing = (await this.db.query(`SELECT id FROM deletion_requests WHERE user_id=$1 AND status='open'`, [req.user.sub])).rows[0];
+    if (existing) return existing;
+    const { rows } = await this.db.query(`INSERT INTO deletion_requests (user_id) VALUES ($1) RETURNING *`, [req.user.sub]);
+    return rows[0];
+  }
+
+  @Get('deletion-request')
+  async myRequest(@Req() req: any) {
+    return (await this.db.query(`SELECT * FROM deletion_requests WHERE user_id=$1 ORDER BY requested_at DESC LIMIT 1`, [req.user.sub])).rows[0] ?? null;
+  }
+}
+
+@Controller('admin/deletion-requests')
+@UseGuards(JwtGuard)
+export class DeletionAdminController {
+  constructor(@Inject(PG_POOL) private db: Pool) {}
+
+  @Get()
+  async list(@Req() req: any) {
+    return (await this.db.query(`SELECT d.*, u.full_name, u.phone_number FROM deletion_requests d JOIN users u ON u.id=d.user_id WHERE d.status='open' ORDER BY d.requested_at`)).rows;
+  }
+
+  @Post(':id/handle')
+  async handle(@Req() req: any, @Param('id') id: string, @Body() b: { purge_ids?: boolean }) {
+    // Purge ID-document references immediately; account row is suspended pending
+    // final compliance-window delete (legal retention, §15.4).
+    if (b.purge_ids !== false) {
+      await this.db.query(
+        `UPDATE users SET identity_reference=NULL, profile_photo_url=NULL WHERE id=(SELECT user_id FROM deletion_requests WHERE id=$1)`, [id]);
+    }
+    const { rows } = await this.db.query(`UPDATE deletion_requests SET status='handled', handled_at=now() WHERE id=$1 RETURNING *`, [id]);
+    await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'ndpa.deletion_handle','deletion_requests',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
+    return rows[0];
+  }
+}

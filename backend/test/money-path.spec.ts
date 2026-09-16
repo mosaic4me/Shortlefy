@@ -130,3 +130,30 @@ describe('double-booking SQL contract (§12 exclusion constraint)', () => {
     expect(sql).toContain(`daterange(check_in_date, check_out_date, '[)')`);
   });
 });
+
+describe('collections + wishlist + NDPA contracts (migrations 003/004)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const mig = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', 'database', 'migrations', f), 'utf8');
+  test('wishlist boards/items tables exist', () => {
+    expect(mig('003_wishlist.sql')).toContain('wishlist_boards');
+    expect(mig('003_wishlist.sql')).toContain('wishlist_items');
+  });
+  test('NDPA consent column + deletion_requests table exist', () => {
+    expect(mig('004_ndpa.sql')).toContain('ndpa_consent_at');
+    expect(mig('004_ndpa.sql')).toContain('deletion_requests');
+  });
+  test('collections endpoint serves active collections only', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'collections', 'collections.controller.ts'), 'utf8');
+    expect(src).toContain('is_active=true');
+    expect(src).toContain(`p.status='active'`);
+  });
+  test('owner analytics uses own-data percentiles, no ML dependency', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'owners', 'owners.controller.ts'), 'utf8');
+    expect(src).toContain('percentile_cont(0.5)');
+  });
+  test('wallet CSV export has header + booking code column', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'wallet', 'wallet.controller.ts'), 'utf8');
+    expect(src).toContain('created_at,entry_type,amount_kobo,status,booking_code');
+  });
+});

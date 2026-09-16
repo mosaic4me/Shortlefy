@@ -9,7 +9,10 @@ import 'checkout_screen.dart';
 // breakdown, mandatory agreement scroll + checkbox -> Reserve/Request CTA.
 class PropertyDetailScreen extends ConsumerStatefulWidget {
   final String id;
-  const PropertyDetailScreen({super.key, required this.id});
+  final String checkIn;
+  final String checkOut;
+  final int guests;
+  const PropertyDetailScreen({super.key, required this.id, this.checkIn = '2026-11-01', this.checkOut = '2026-11-03', this.guests = 2});
   @override ConsumerState<PropertyDetailScreen> createState() => _PState();
 }
 
@@ -48,6 +51,14 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                 Text('The Agreement', style: ShortlefyType.titleSerif(context)),
                 Text('Check-in ${p!['agreement']?['check_in_time'] ?? ''} · Check-out ${p!['agreement']?['check_out_time'] ?? ''}'),
                 CheckboxListTile(value: agreed, onChanged: (v) => setState(() => agreed = v ?? false), title: const Text('I have read and accept these terms')),
+                TextButton(onPressed: () async {
+                  final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                  final boards = await api.get('/wishlist/boards') as List? ?? [];
+                  if (boards.isEmpty || !context.mounted) return;
+                  final b = boards.first;
+                  await api.post("/wishlist/boards/${b['id']}/items", {'property_id': widget.id});
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to wishlist.')));
+                }, child: const Text('Save to wishlist')),
               ]),
             ),
           ),
@@ -58,7 +69,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
           padding: const EdgeInsets.all(16),
           child: ShortlefyButton(
             label: (p!['booking_mode'] == 'instant' ? 'Reserve' : 'Request to Book'),
-            onPressed: agreed ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckoutScreen(property: p!))) : null,
+            onPressed: agreed ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckoutScreen(property: p!, checkIn: widget.checkIn, checkOut: widget.checkOut, guests: widget.guests))) : null,
           ),
         ),
       ),

@@ -34,6 +34,13 @@ class _PState extends ConsumerState<ProfileScreen> {
         const SizedBox(height: 16),
         const Text('Role switcher — one account, guest + owner profiles.'),
         DropdownButton<AppRole>(value: role, items: const [DropdownMenuItem(value: AppRole.guest, child: Text('Guest')), DropdownMenuItem(value: AppRole.owner, child: Text('Owner')), DropdownMenuItem(value: AppRole.admin, child: Text('Admin'))], onChanged: (v) { if (v != null) ref.read(roleProvider.notifier).state = v; }),
+        const SizedBox(height: 16),
+        const Text('Privacy (NDPA): request deletion of your data.'),
+        TextButton(onPressed: () async {
+          final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+          await api.post('/account/deletion-request', {});
+          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deletion request recorded. ID documents purged on admin handling.')));
+        }, child: const Text('Request data deletion')),
       ]));
   }
 }

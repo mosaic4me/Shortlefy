@@ -9,7 +9,10 @@ import '../core/api_client.dart';
 // (never instant success on client callback alone — server webhook confirms).
 class CheckoutScreen extends ConsumerStatefulWidget {
   final Map<String, dynamic> property;
-  const CheckoutScreen({super.key, required this.property});
+  final String checkIn;
+  final String checkOut;
+  final int guests;
+  const CheckoutScreen({super.key, required this.property, required this.checkIn, required this.checkOut, required this.guests});
   @override ConsumerState<CheckoutScreen> createState() => _CState();
 }
 
@@ -23,7 +26,7 @@ class _CState extends ConsumerState<CheckoutScreen> {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
       final b = await api.post('/bookings', {
-        'property_id': widget.property['id'], 'check_in_date': '2026-10-10', 'check_out_date': '2026-10-12', 'guest_count': int.parse(guestsCtl.text),
+        'property_id': widget.property['id'], 'check_in_date': widget.checkIn, 'check_out_date': widget.checkOut, 'guest_count': widget.guests,
       });
       await api.post("/bookings/${b['id']}/accept-agreement", {});
       final pay = await api.post("/bookings/${b['id']}/pay", {'provider': provider});

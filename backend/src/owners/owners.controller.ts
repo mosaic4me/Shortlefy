@@ -66,4 +66,32 @@ export class OwnersController {
     const banks = owner ? (await this.db.query(`SELECT * FROM owner_bank_accounts WHERE owner_profile_id=$1 ORDER BY created_at`, [owner.id])).rows : [];
     return { owner, banks };
   }
+
+  // Owner analytics/ops suite (§8.5): per-property + portfolio revenue, occupancy
+  // (rolling 30-day), market-median price for same neighborhood/bedroom bracket
+  // from Shortlefy's own anonymized booking data (plain SQL heuristics, no ML),
+  // low-occupancy flags, per-property reservation-window override read.
+  @Post('analytics')
+  async analytics(@Req() req: any, @Body() b: { occupancy_threshold?: number }) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) throw new BadRequestException('not_an_owner');
+    const threshold = b.occupancy_threshold ?? 0.4;
+    const props = (await this.db.query(`SELECT p.*, l.neighborhood FROM properties p JOIN locations l ON l.id=p.location_id WHERE p.owner_profile_id=$1`, [owner.id])).rows;
+    const out: any[] = [];
+    for (const p of props) {
+      const rev = (await this.db.query(
+        `SELECT COALESCE(SUM(owner_payout_kobo),0)::bigint s, COUNT(*) c FROM bookings
+         WHERE property_id=$1 AND status IN ('confirmed','checked_in','completed') AND created_at > now() - interval '30 days'`, [p.id])).rows[0];
+      const nights = (await this.db.query(
+        `SELECT COALESCE(SUM(check_out_date - check_in_date),0)::int n FROM bookings
+         WHERE property_id=$1 AND status IN ('confirmed','checked_in','completed') AND check_in_date > CURRENT_DATE - 30`, [p.id])).rows[0];
+      const occupancy = Number(nights.n) / 30;
+      const median = (await this.db.query(
+        `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY p2.base_nightly_rate_kobo)::bigint m FROM properties p2
+         JOIN locations l2 ON l2.id=p2.location_id
+         WHERE p2.status='active' AND l2.neighborhood=$1 AND p2.bedroom_count=$2`, [p.neighborhood, p.bedroom_count])).rows[0];
+      out.push({ property_id: p.id, title: p.title, revenue_30d_kobo: Number(rev.s), bookings_30d: +rev.c, occupancy_30d: occupancy, market_median_kobo: median.m ? Number(median.m) : null, low_occupancy: occupancy < threshold, reservation_hold_minutes: p.reservation_hold_minutes });
+    }
+    return out;
+  }
 }

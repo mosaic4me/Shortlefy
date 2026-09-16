@@ -11,21 +11,45 @@ class OverviewScreen extends ConsumerStatefulWidget {
 }
 class _OState extends ConsumerState<OverviewScreen> {
   Map<String, dynamic>? balances;
+  List<dynamic> analytics = [];
+  List<dynamic> reviews = [];
+  final propCtl = TextEditingController();
+  final respCtl = TextEditingController();
   @override void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-    try { balances = Map<String, dynamic>.from(await api.get('/wallet/balances') as Map); } catch (_) {}
+    try {
+      balances = Map<String, dynamic>.from(await api.get('/wallet/balances') as Map);
+      analytics = await api.post('/owners/analytics', {}) as List? ?? [];
+    } catch (_) {}
+    setState(() {});
+  }
+  Future<void> _loadReviews() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    reviews = await api.get('/reviews/property/${propCtl.text}') as List? ?? [];
     setState(() {});
   }
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Overview')),
-      body: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      body: ListView(padding: const EdgeInsets.all(20), children: [
         Text('Pending: ${formatKobo(balances?['pending_kobo'] ?? 0)}'),
         Text('Available: ${formatKobo(balances?['available_kobo'] ?? 0)}'),
-        const Text('Revenue, occupancy, check-ins today, action inbox — live queries.'),
-      ])),
+        const SizedBox(height: 8),
+        const Text('Revenue · occupancy · market median (30-day, own-data heuristics)'),
+        for (final a in analytics) Text('${a['title']}: ${formatKobo(a['revenue_30d_kobo'] ?? 0)} · occ ${(100 * ((a['occupancy_30d'] ?? 0) as num)).toStringAsFixed(0)}%${a['low_occupancy'] == true ? ' LOW' : ''} · median ${a['market_median_kobo'] != null ? formatKobo(a['market_median_kobo']) : '—'}'),
+        const SizedBox(height: 8),
+        const Text('Reviews — respond to guests'),
+        Row(children: [Expanded(child: TextField(controller: propCtl, decoration: const InputDecoration(hintText: 'Property ID'))), IconButton(icon: const Icon(Icons.refresh), onPressed: _loadReviews)]),
+        for (final r in reviews) ListTile(title: Text(r['comment'] ?? ''), subtitle: Text('★ ${r['overall_rating']}'),
+          trailing: IconButton(icon: const Icon(Icons.reply), onPressed: () async {
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            await api.post("/reviews/${r['id']}/respond", {'response': respCtl.text});
+            _loadReviews();
+          })),
+        TextField(controller: respCtl, decoration: const InputDecoration(hintText: 'Response text')),
+      ]),
     );
   }
 }

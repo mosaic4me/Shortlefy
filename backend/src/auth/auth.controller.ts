@@ -11,6 +11,8 @@ class SignupDto {
   @IsOptional() @IsEmail() email?: string;
   @IsOptional() @IsString() @MinLength(8) password?: string;
   @IsString() full_name!: string;
+  // NDPA §15.4: explicit consent for ID-document storage captured at signup.
+  @IsOptional() ndpa_consent?: boolean;
 }
 
 class VerifyOtpDto {
@@ -32,10 +34,10 @@ export class AuthController {
   async signup(@Body() dto: SignupDto) {
     const password_hash = dto.password ? await bcrypt.hash(dto.password, 10) : null;
     const { rows } = await this.db.query(
-      `INSERT INTO users (phone_number, email, password_hash, full_name)
-       VALUES ($1, NULLIF($2,''), $3, $4)
+      `INSERT INTO users (phone_number, email, password_hash, full_name, ndpa_consent_at)
+       VALUES ($1, NULLIF($2,''), $3, $4, CASE WHEN $5 THEN now() ELSE NULL END)
        ON CONFLICT (phone_number) DO NOTHING RETURNING id, phone_number, full_name`,
-      [dto.phone_number, dto.email ?? null, password_hash, dto.full_name],
+      [dto.phone_number, dto.email ?? null, password_hash, dto.full_name, !!dto.ndpa_consent],
     );
     const user = rows[0] ?? (await this.db.query(`SELECT id, phone_number, full_name FROM users WHERE phone_number=$1`, [dto.phone_number])).rows[0];
     return { user, next: 'verify_otp' };

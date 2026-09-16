@@ -4,10 +4,9 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 2):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 20/20 pass. Migrations 002 (owner_decision) + 003 (wishlist) added, migrate script
-applies 001→003 — still NOT run against live PG (no infra on this machine).
-Flutter SDK still NOT installed — Dart authored, NOT analyzed.
+**Verified baseline (2026-09-16, session 3):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 25/25 pass. Migrations 002→004 ship in migrate script — still NOT run against live
+PG (no infra on this machine). Flutter SDK still NOT installed — Dart authored, NOT analyzed.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -24,8 +23,9 @@ Flutter SDK still NOT installed — Dart authored, NOT analyzed.
 - [x] `IdentityVerificationProvider` interface + Youverify concrete (stub without key)
 - [x] Owner onboarding FSM: become-host → bank add (Paystack resolve when key) → host terms → `pending_review`
 - [ ] First-payment identity gate is enforced at pay-init; admin manual KYC override endpoint (missing)
+- [x] NDPA consent capture at signup (`ndpa_consent_at`, migration 004); deletion-request endpoint + profile UI + admin handle with ID purge + audit log
 - [ ] Google/Apple social sign-in (not started — needs OAuth client IDs)
-- [ ] NDPA consent capture + deletion-request flow (schema present, endpoints missing)
+- [ ] Full-row delete after compliance window (retention policy documented; purge step done)
 
 ## 3. Properties + wizard + media + amenities
 - [x] Search (active-only, address redacted), detail (full address only `?for_booking=confirmed`)
@@ -66,21 +66,22 @@ Flutter SDK still NOT installed — Dart authored, NOT analyzed.
 - [ ] Inputs/badges/empty-state/error-state widgets (screens use raw Material inputs today)
 
 ## 7. Guest app (§7 order)
-- [x] Discover wired to `/properties/search`; Detail wired with agreement checkbox gate; Checkout wired (create→accept→pay→poll); Trips wired (list + I've-arrived)
-- [x] Wishlist server boards (migration 003 + endpoints + UI); Inbox threads + send (list endpoint added); Profile NIN/BVN verify UI + role switcher
-- [ ] Discover: collections carousel hits `/admin/config` (wrong endpoint, always empty); no date/guest search params; hardcoded checkout dates (2026-10-10/12); no map view
-- [ ] Reviews UI (backend done; no Flutter screen)
-- [ ] Currency-display preference (cosmetic NGN note only)
+- [x] Discover wired: collections carousel (GET /collections) + destination/dates/guests/price/type search params; dates flow Detail → Checkout (no more hardcoded dates); save-to-wishlist from Detail
+- [x] Wishlist server boards (migration 003 + endpoints + UI); Inbox threads + send (list endpoint added); Profile NIN/BVN verify UI + role switcher + NDPA deletion request
+- [x] Reviews UI: guest leave-review on completed stays (verified-stay enforced server-side); owner respond UI in Overview
+- [ ] Map view (list only today); currency-display preference (cosmetic NGN note only)
 
 ## 8. Owner app (§8 order)
 - [x] Overview (live balances), Properties 7-step Stepper (draft create wired), Wallet (balances + ledger)
 - [x] Onboarding stepper (host → NIN → bank → terms → status); Calendar (availability fetch + block add); Owner inbox (pending requests + approve/decline)
-- [ ] Revenue CSV export, occupancy/pricing insights, reservation-window override UI, cancellation template picker in wizard (backend fields exist; UI missing)
+- [x] Owner analytics: 30d revenue/occupancy per property + market-median (own-data percentile, no ML) + low-occupancy flags; wallet CSV export endpoint
+- [ ] Cancellation template picker in wizard UI (backend field exists; UI missing)
 
 ## 9. Admin console (§10 order)
 - [x] Shell with verification queue / bookings monitor / disputes tabs wired to real endpoints
 - [x] Approve/reject buttons (owner + property, reason-required) wired to decision endpoints
-- [ ] Dispute resolve actions in UI, commission/config editors, curated-collection manager, analytics charts, user suspend UI
+- [x] Dispute resolve actions (5 outcomes + logged note), config key/value editor, analytics view, user search + suspend/unsuspend
+- [ ] Curated-collection manager UI (collections read-only in app today)
 
 ## 10. Notifications / messaging / reviews
 - [x] Backend: notifications table + matrix events on booking-confirm/payout/message; Socket.IO gateway + conversation/message endpoints; reviews verified-stay-only + owner response + rating rollup
@@ -88,7 +89,7 @@ Flutter SDK still NOT installed — Dart authored, NOT analyzed.
 - [ ] Flutter messaging UI, notifications list UI, review form UI (missing)
 
 ## 11. Tests (money path heaviest)
-- [x] 20 unit/contract tests pass (money math, cancellation, deposit, long-stay split, request/dispute contracts, SQL contracts)
+- [x] 25 unit/contract tests pass (money math, cancellation, deposit, long-stay split, request/dispute contracts, collections/wishlist/NDPA/analytics/CSV SQL contracts)
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

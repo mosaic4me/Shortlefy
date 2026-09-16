@@ -35,6 +35,18 @@ export class WalletController {
     return rows;
   }
 
+  // Revenue export (§8.5): per-booking CSV download of the ledger.
+  @Get('export.csv')
+  async exportCsv(@Req() req: any) {
+    const o = await this.ownerOf(req.user.sub);
+    const { rows } = await this.db.query(
+      `SELECT we.created_at, we.entry_type, we.amount_kobo, we.status, b.booking_code FROM wallet_entries we
+       LEFT JOIN bookings b ON b.id=we.booking_id WHERE we.owner_profile_id=$1 ORDER BY we.created_at`, [o.id]);
+    const lines = ['created_at,entry_type,amount_kobo,status,booking_code'];
+    for (const r of rows) lines.push(`${r.created_at},${r.entry_type},${r.amount_kobo},${r.status},${r.booking_code ?? ''}`);
+    return lines.join('\n');
+  }
+
   @Post('withdraw')
   async withdraw(@Req() req: any, @Body() b: { amount_kobo: number; bank_account_id: string; provider?: 'paystack' | 'monnify'; idempotency_key?: string }) {
     const o = await this.ownerOf(req.user.sub);
