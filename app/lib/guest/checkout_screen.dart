@@ -31,6 +31,12 @@ class _CState extends ConsumerState<CheckoutScreen> {
   Future<void> _reserve() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
+      // Live availability re-check — never trust the calendar state from discovery (§7.4).
+      final avail = await api.get("/properties/${widget.property['id']}/availability?from=${widget.checkIn}&to=${widget.checkOut}");
+      if (((avail['blocked'] as List?) ?? []).isNotEmpty) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Those dates just became unavailable — pick new dates.')));
+        return;
+      }
       final b = await api.post('/bookings', {
         'property_id': widget.property['id'], 'check_in_date': widget.checkIn, 'check_out_date': widget.checkOut, 'guest_count': widget.guests,
       });

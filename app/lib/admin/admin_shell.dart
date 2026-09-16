@@ -21,6 +21,7 @@ class _AState extends ConsumerState<AdminShell> {
   List<dynamic> audit = [];
   List<dynamic> featured = [];
   List<dynamic> series = [];
+  List<dynamic> supportThreads = [];
 
   Future<void> _timeseries() async {
     if (series.isNotEmpty) return;
@@ -40,6 +41,7 @@ class _AState extends ConsumerState<AdminShell> {
       if (tab == 0) queue = Map<String, dynamic>.from(await api.get('/admin/verification-queue') as Map);
       if (tab == 1) { final m = Map<String, dynamic>.from(await api.get('/admin/bookings') as Map); bookings = m['bookings'] as List? ?? []; }
       if (tab == 2) disputes = await api.get('/admin/disputes') as List? ?? [];
+      if (tab == 2) supportThreads = await api.get('/admin/support-threads') as List? ?? [];
       if (tab == 3) config = await api.get('/admin/config') as List? ?? [];
       if (tab == 4) analytics = Map<String, dynamic>.from(await api.get('/admin/analytics') as Map);
       if (tab == 5) users = await api.get('/admin/users?q=${userQCtl.text}') as List? ?? [];
@@ -166,6 +168,9 @@ class _AState extends ConsumerState<AdminShell> {
             for (final d in disputes) ListTile(title: Text(d['category'] ?? ''), subtitle: Text(d['status'] ?? ''),
               onTap: () => _disputeDetail(d['id']),
               trailing: IconButton(icon: const Icon(Icons.gavel), onPressed: () => _resolve(d['id']))),
+            const Text('Support threads (booking-less)'),
+            for (final s in supportThreads) ExpansionTile(title: Text(s['full_name'] ?? 'Guest'),
+              children: [for (final m in (s['messages'] as List? ?? [])) ListTile(title: Text(m['body'] ?? ''))]),
           ],
           if (i == 3) ...[
             for (final c in config) ListTile(title: Text(c['key'] ?? ''), subtitle: Text('${c['value']}')),

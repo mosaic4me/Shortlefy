@@ -36,7 +36,10 @@ export class ScheduledJobs {
     const { rows } = await this.db.query(
       `UPDATE bookings SET status='expired', updated_at=now()
        WHERE status='reserved_unpaid' AND reservation_expires_at IS NOT NULL AND reservation_expires_at <= now()
-       RETURNING id`);
+       RETURNING id, guest_id`);
+    for (const r of rows) {
+      await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','request_expired','Hold expired','Your unpaid hold expired and the dates were released.','sent')`, [r.guest_id]);
+    }
     return rows.length;
   }
 
@@ -47,15 +50,27 @@ export class ScheduledJobs {
        WHERE status='checked_in' AND check_out_date < CURRENT_DATE RETURNING id`);
     return rows.length;
   }
-
-  /** No-show sweep: confirmed but never checked in 48h past check-in -> system dispute (§4.3). */  async raiseNoShowDisputes(): Promise<number> {
+  /** No-show sweep: confirmed but never checked in 48h past check-in -> system dispute (§4.3). */
+  async raiseNoShowDisputes(): Promise<number> {
     const { rows } = await this.db.query(
       `INSERT INTO disputes (booking_id, raised_by, category, description)
        SELECT b.id, 'system', 'no_check_in', 'No check-in recorded 48h past scheduled check-in; resolve per cancellation policy.'
        FROM bookings b WHERE b.status='confirmed' AND b.checked_in_at IS NULL
          AND b.check_in_date + interval '48 hours' < now()
          AND NOT EXISTS (SELECT 1 FROM disputes d WHERE d.booking_id=b.id)
-       RETURNING id`);
+       RETURNING id, booking_id`);
+    for (const r of rows) {
+      const bk = (await this.db.query(
+        `SELECT b.guest_id, op.user_id AS owner_user_id FROM bookings b JOIN properties p ON p.id=b.property_id
+         JOIN owner_profiles op ON op.id=p.owner_profile_id WHERE b.id=$1`, [r.booking_id])).rows[0];
+      if (bk) {
+        await this.db.query(
+          `INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES
+           ($1,'in_app','dispute_opened','No-show review','No check-in was recorded; admin will resolve per policy.','sent'),
+           ($2,'in_app','dispute_opened','No-show review','No check-in was recorded; admin will resolve per policy.','sent')`,
+          [bk.guest_id, bk.owner_user_id]);
+      }
+    }
     return rows.length;
   }
 
@@ -73,6 +88,7 @@ export class ScheduledJobs {
       // No live charge path without provider keys: cancel + reverse ledger.
       await this.db.query(`UPDATE bookings SET status='cancelled_by_guest', updated_at=now() WHERE id=$1`, [b.id]);
       await this.db.query(`UPDATE wallet_entries SET status='reversed', updated_at=now() WHERE booking_id=$1 AND status IN ('pending','held')`, [b.id]);
+      await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','booking_cancelled','Balance unpaid','Your remaining balance failed and the booking auto-cancelled per policy.','sent')`, [b.guest_id]);
       n++;
     }
     if (n) this.log.log(`balance sweep cancelled ${n} unpaid-balance bookings`);

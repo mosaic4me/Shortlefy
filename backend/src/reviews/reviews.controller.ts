@@ -47,6 +47,9 @@ export class ReviewsController {
     const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
     if (!r || !owner || owner.id !== r.owner_profile_id) throw new BadRequestException('not_your_listing');
     const { rows } = await this.db.query(`UPDATE reviews SET owner_response=$2 WHERE id=$1 RETURNING *`, [id, b.response]);
+    // Guest notification: host responded to your review.
+    const review = (await this.db.query(`SELECT guest_id FROM reviews WHERE id=$1`, [id])).rows[0];
+    if (review) await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','review_responded','Host responded','The host responded to your review.','sent')`, [review.guest_id]);
     return rows[0];
   }
 }

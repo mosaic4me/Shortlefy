@@ -173,7 +173,24 @@ class _PState extends ConsumerState<PropertiesScreen> {
         const Text('My properties (status chips)'),
         for (final mp in myProps)
           ListTile(title: Text(mp['title'] ?? ''), subtitle: Text('${mp['status']} · ${mp['bookings_30d']} bookings/30d'),
-            trailing: TextButton(child: const Text('Open'), onPressed: () => setState(() => propCtl.text = mp['id']))),
+            onTap: () => setState(() => propCtl.text = mp['id']),
+            trailing: PopupMenuButton<String>(onSelected: (v) async {
+              final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+              if (v == 'pause') await api.post("/properties/${mp['id']}/pause", {'paused': true});
+              if (v == 'unpause') await api.post("/properties/${mp['id']}/pause", {'paused': false});
+              if (v == 'duplicate') await api.post("/properties/${mp['id']}/duplicate", {});
+              if (v == 'archive') await api.post("/properties/${mp['id']}/archive", {});
+              if (v == 'draft') await api.post("/properties/${mp['id']}/back-to-draft", {});
+              if (v == 'delete') await api.post("/properties/${mp['id']}/delete", {});
+              _loadProps();
+            }, itemBuilder: (_) => const [
+              PopupMenuItem(value: 'pause', child: Text('Pause')),
+              PopupMenuItem(value: 'unpause', child: Text('Unpause')),
+              PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+              PopupMenuItem(value: 'archive', child: Text('Archive')),
+              PopupMenuItem(value: 'draft', child: Text('Back to draft')),
+              PopupMenuItem(value: 'delete', child: Text('Delete draft')),
+            ])),
         const Divider(),
         Stepper(currentStep: step, onStepTapped: (v) => setState(() => step = v), shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), steps: const [
           Step(title: Text('Basics'), content: Text('Type, title, description, address + map pin, neighborhood.')),

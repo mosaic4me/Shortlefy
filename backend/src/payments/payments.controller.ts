@@ -107,11 +107,19 @@ export class PaymentsController {
           [prop.owner_profile_id, bk.id, bk.owner_payout_kobo],
         );
         const ownerUser = (await client.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [prop.owner_profile_id])).rows[0];
+        const { bookingConfirmationEmail, smsTemplates } = require('../common/emails');
+        const guest = (await client.query(`SELECT full_name FROM users WHERE id=$1`, [bk.guest_id])).rows[0];
+        const emailHtml = bookingConfirmationEmail({ guestName: guest?.full_name ?? 'Guest', bookingCode: bk.booking_code, propertyTitle: '', checkIn: String(bk.check_in_date), checkOut: String(bk.check_out_date), totalKobo: Number(bk.total_amount_kobo), agreementUrl: `/agreements/${bk.id}.pdf` });
+        const live = (ch: string) => ch === 'email' ? !!process.env.RESEND_API_KEY : ch === 'sms' ? !!process.env.TERMII_API_KEY : ch === 'push' ? !!process.env.FCM_SERVER_KEY : true;
+        const q = (ch: string) => live(ch) ? 'queued' : 'queued_stub';
         await client.query(
           `INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES
            ($1,'in_app','booking_confirmed','Booking confirmed','Your stay is confirmed. Agreement PDF attached.', 'sent'),
-           ($2,'in_app','booking_confirmed','New booking','A guest just confirmed a stay.','sent')`,
-          [bk.guest_id, ownerUser.user_id],
+           ($1,'email','booking_confirmed','Booking confirmed — agreement attached',$2,$3),
+           ($1,'sms','booking_confirmed','Booking confirmed', $4, $5),
+           ($6,'in_app','booking_confirmed','New booking','A guest just confirmed a stay.','sent'),
+           ($6,'push','booking_confirmed','New booking','A guest just confirmed a stay.', $7)`,
+          [bk.guest_id, emailHtml, q('email'), smsTemplates.bookingConfirmed(bk.booking_code), q('sms'), ownerUser.user_id, q('push')],
         );
       }
       await client.query('COMMIT');

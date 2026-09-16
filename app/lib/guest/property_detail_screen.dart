@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 import 'checkout_screen.dart';
@@ -56,6 +57,13 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(p!['title'] ?? '', style: ShortlefyType.displayMedium(context)),
                 Text('${p!['neighborhood'] ?? ''}, ${p!['city'] ?? ''} · approx. location pre-booking'),
+                // Approximate pin pre-booking (§7.3 trust pattern); exact address post-confirmation.
+                if (p!['approx_lat'] != null)
+                  SizedBox(height: 180, child: GoogleMap(
+                    initialCameraPosition: CameraPosition(target: LatLng((p!['approx_lat'] as num).toDouble(), (p!['approx_lng'] as num).toDouble()), zoom: 13),
+                    markers: {Marker(markerId: const MarkerId('approx'), position: LatLng((p!['approx_lat'] as num).toDouble(), (p!['approx_lng'] as num).toDouble()))},
+                    zoomControlsEnabled: false,
+                  )),
                 if (host != null) Text('Hosted by ${host!['host_name'] ?? ''}${host!['verified'] == true ? ' ✓ verified' : ''}${host!['response_rate'] != null ? ' · responds ${(100 * (host!['response_rate'] as num)).toStringAsFixed(0)}%' : ''}'),
                 const VerifiedBadge(),
                 const SizedBox(height: 12),

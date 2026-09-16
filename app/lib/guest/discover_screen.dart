@@ -23,7 +23,11 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
   final guestsCtl = TextEditingController(text: '2');
   final maxPriceCtl = TextEditingController();
   String? propType;
+  String? minRating;
+  bool instantOnly = false;
   bool mapView = false;
+  List<dynamic> taxonomy = [];
+  final Set<String> pickedAmen = {};
 
   @override
   void initState() { super.initState(); _load(); }
@@ -37,17 +41,36 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
       if (guestsCtl.text.isNotEmpty) q['guests'] = guestsCtl.text;
       if (maxPriceCtl.text.isNotEmpty) q['max_price_kobo'] = (double.parse(maxPriceCtl.text) * 100).toInt().toString();
       if (propType != null) q['property_type'] = propType!;
+      if (inCtl.text.isNotEmpty && outCtl.text.isNotEmpty) { q['check_in'] = inCtl.text; q['check_out'] = outCtl.text; }
+      if (instantOnly) q['instant_only'] = 'true';
+      if (minRating != null) q['min_rating'] = minRating!;
+      if (pickedAmen.isNotEmpty) {
+        // amenity codes → ids resolved from the taxonomy cache
+        final ids = [for (final a in taxonomy) if (pickedAmen.contains(a['code'])) '${a['id']}'];
+        if (ids.isNotEmpty) q['amenities'] = ids.join(',');
+      }
       final qs = q.entries.map((e) => '${e.key}=${Uri.encodeComponent(e.value)}').join('&');
       results = await api.get('/properties/search${qs.isEmpty ? '' : '?$qs'}') as List? ?? [];
     } catch (_) { results = []; } finally { if (mounted) setState(() => loading = false); }
   }
 
+  Future<void> _taxonomy() async {
+    if (taxonomy.isNotEmpty) return;
+    try { taxonomy = await (ref.read(apiProvider)..token = ref.read(sessionProvider)).get('/properties/amenities') as List? ?? []; } catch (_) {}
+  }
+
   void _openFilters() {
-    showModalBottomSheet(context: context, backgroundColor: Colors.transparent, builder: (ctx) => GlassPanel(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true, builder: (ctx) => GlassPanel(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       TextField(controller: maxPriceCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max price ₦/night')),
       DropdownButton<String>(value: propType, hint: const Text('Property type'), items: const [DropdownMenuItem(value: 'apartment', child: Text('Apartment')), DropdownMenuItem(value: 'studio', child: Text('Studio')), DropdownMenuItem(value: 'duplex', child: Text('Duplex')), DropdownMenuItem(value: 'hotel_room', child: Text('Hotel room')), DropdownMenuItem(value: 'penthouse', child: Text('Penthouse')), DropdownMenuItem(value: 'villa', child: Text('Villa'))], onChanged: (v) => setState(() => propType = v)),
+      DropdownButton<String>(value: minRating, hint: const Text('Min rating'), items: const [DropdownMenuItem(value: '4.5', child: Text('4.5+')), DropdownMenuItem(value: '4.0', child: Text('4.0+')), DropdownMenuItem(value: '3.0', child: Text('3.0+'))], onChanged: (v) => setState(() => minRating = v)),
+      CheckboxListTile(value: instantOnly, onChanged: (v) => setState(() => instantOnly = v ?? false), title: const Text('Instant book only')),
+      FutureBuilder(future: _taxonomy(), builder: (_, __) => Wrap(spacing: 6, children: [
+        for (final a in taxonomy.take(24))
+          FilterChip(label: Text(a['label'] ?? ''), selected: pickedAmen.contains(a['code']), onSelected: (v) => setState(() { if (v) { pickedAmen.add(a['code']); } else { pickedAmen.remove(a['code']); } })),
+      ])),
       ShortlefyButton(label: 'Apply', onPressed: () { Navigator.pop(ctx); _load(); }),
-    ])));
+    ]))));
   }
 
   @override

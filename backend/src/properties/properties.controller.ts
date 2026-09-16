@@ -71,7 +71,11 @@ export class PropertiesController {
 
   @Get(':id')
   async detail(@Param('id') id: string, @Query('for_booking') forBooking?: string) {
-    const p = (await this.db.query(`SELECT p.*, l.city, l.neighborhood, l.state FROM properties p JOIN locations l ON l.id=p.location_id WHERE p.id=$1`, [id])).rows[0];
+    const p = (await this.db.query(
+      `SELECT p.*, l.city, l.neighborhood, l.state,
+        ROUND(ST_Y(p.geo_point::geometry)::numeric, 2) AS approx_lat,
+        ROUND(ST_X(p.geo_point::geometry)::numeric, 2) AS approx_lng
+       FROM properties p JOIN locations l ON l.id=p.location_id WHERE p.id=$1`, [id])).rows[0];
     if (!p) throw new BadRequestException('not_found');
     const media = (await this.db.query(`SELECT * FROM property_media WHERE property_id=$1 ORDER BY display_order`, [id])).rows;
     const amenities = (await this.db.query(`SELECT a.* FROM property_amenities pa JOIN amenities a ON a.id=pa.amenity_id WHERE pa.property_id=$1`, [id])).rows;

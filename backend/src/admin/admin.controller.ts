@@ -70,9 +70,19 @@ export class AdminController {
   }
 
   @Get('disputes')
-  async disputes(@Req() req: any, @Query('status') status?: string) {
-    await this.assertAdmin(req.user.sub);
+  async disputes(@Req() req: any, @Query('status') status?: string) {    await this.assertAdmin(req.user.sub);
     return (await this.db.query(`SELECT d.*, b.booking_code FROM disputes d JOIN bookings b ON b.id=d.booking_id WHERE ($1 IS NULL OR d.status=$1) ORDER BY d.created_at`, [status ?? null])).rows;
+  }
+
+  // Support threads (booking-less conversations) for the ops inbox.
+  @Get('support-threads')
+  async supportThreads(@Req() req: any) {
+    await this.assertAdmin(req.user.sub);
+    const threads = (await this.db.query(
+      `SELECT c.*, u.full_name FROM conversations c JOIN users u ON u.id=c.guest_id
+       WHERE c.booking_id IS NULL AND c.owner_profile_id IS NULL ORDER BY c.created_at DESC LIMIT 100`)).rows;
+    for (const t of threads) t.messages = (await this.db.query(`SELECT * FROM messages WHERE conversation_id=$1 ORDER BY created_at`, [t.id])).rows;
+    return threads;
   }
 
   @Post('disputes/:id/resolve')
@@ -90,6 +100,16 @@ export class AdminController {
         await client.query(`UPDATE wallet_entries SET status='reversed', updated_at=now() WHERE booking_id=$1 AND status IN ('held','pending')`, [d.booking_id]);
       }
       await client.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'dispute.resolve','disputes',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
+      // Both parties are told the outcome (in-app; email/push fan-out when keys exist).
+      const parties = (await client.query(
+        `SELECT b.guest_id, op.user_id AS owner_user_id FROM disputes d JOIN bookings b ON b.id=d.booking_id
+         JOIN properties p ON p.id=b.property_id JOIN owner_profiles op ON op.id=p.owner_profile_id WHERE d.id=$1`, [id])).rows[0];
+      if (parties) {
+        await client.query(
+          `INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES
+           ($1,'in_app','dispute_resolved','Dispute resolved',$2,'sent'), ($3,'in_app','dispute_resolved','Dispute resolved',$2,'sent')`,
+          [parties.guest_id, `Dispute resolved: ${b.action}. ${b.resolution}`, parties.owner_user_id]);
+      }
       await client.query('COMMIT');
       // Best-effort provider refund (never blocks the resolution): full refunds call
       // Paystack against the booking's successful charge; partials stay ledger-only

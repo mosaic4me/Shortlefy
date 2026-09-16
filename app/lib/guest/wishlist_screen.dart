@@ -28,7 +28,16 @@ class _WState extends ConsumerState<WishlistScreen> {
             titleCtl.clear(); _load();
           })]),
         for (final b in boards)
-          ExpansionTile(title: Text(b['title'] ?? ''), children: [for (final it in (b['items'] as List? ?? [])) ListTile(title: Text(it['title'] ?? ''), subtitle: Text(it['neighborhood'] ?? ''))]),
+          ExpansionTile(title: Text(b['title'] ?? ''), trailing: IconButton(icon: const Icon(Icons.delete), onPressed: () async {
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            await api.post("/wishlist/boards/${b['id']}/delete", {});
+            _load();
+          }), children: [for (final it in (b['items'] as List? ?? [])) ListTile(title: Text(it['title'] ?? ''), subtitle: Text(it['neighborhood'] ?? ''),
+            trailing: IconButton(icon: const Icon(Icons.remove), onPressed: () async {
+              final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+              await api.post("/wishlist/boards/${b['id']}/remove", {'property_id': it['id']});
+              _load();
+            }))]),
       ]));
   }
 }

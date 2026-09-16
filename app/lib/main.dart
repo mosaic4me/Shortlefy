@@ -13,6 +13,7 @@ import 'owner/calendar_screen.dart';
 import 'owner/wallet_screen.dart';
 import 'owner/owner_inbox_screen.dart';
 import 'admin/admin_shell.dart';
+import 'splash_screen.dart';
 
 void main() => runApp(const ProviderScope(child: ShortlefyApp()));
 
@@ -20,14 +21,20 @@ class ShortlefyApp extends ConsumerWidget {
   const ShortlefyApp({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    return MaterialApp(title: 'Shortlefy', theme: ShortlefyTheme.guest(), home: const SplashScreen());
+  }
+}
+
+class RoleHome extends ConsumerWidget {
+  const RoleHome({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     // Browsing is open pre-login (§7.1: verification gates first payment, not browsing).
     // Profile surfaces AuthScreen when logged out; login stores the session token.
     final role = ref.watch(roleProvider);
-    return MaterialApp(
-      title: 'Shortlefy',
-      theme: ShortlefyTheme.guest(),
-      home: role == AppRole.admin ? const AdminShell() : role == AppRole.owner ? const OwnerShell() : const GuestShell(),
-    );
+    if (role == AppRole.admin) return const AdminShell();
+    if (role == AppRole.owner) return const OwnerShell();
+    return const GuestShell();
   }
 }
 
