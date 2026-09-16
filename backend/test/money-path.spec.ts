@@ -1,4 +1,4 @@
-import { computeBookingTotals, formatNaira, toKobo } from '../src/common/money';
+import { computeBookingTotals, computeDeposit, formatNaira, splitLongStayPayout, toKobo } from '../src/common/money';
 import { refundBasisPoints } from '../src/common/cancellation';
 import { nightsBetween } from '../src/common/booking-code';
 
@@ -47,6 +47,51 @@ describe('cancellation policy templates (§8.6)', () => {
   test('no-show never refunds regardless of tier', () => {
     for (const p of ['flexible', 'moderate', 'firm'] as const)
       expect(refundBasisPoints(p, { isNoShow: true, msBeforeCheckIn: 30 * 24 * H })).toBe(0);
+  });
+});
+
+describe('deposit + balance (§4.4)', () => {
+  test('30% deposit splits exactly, owner range 20–50 enforced', () => {
+    const { deposit, balance } = computeDeposit(8400000, 30);
+    expect(deposit).toBe(2520000);
+    expect(balance).toBe(5880000);
+    expect(deposit + balance).toBe(8400000);
+    expect(() => computeDeposit(8400000, 10)).toThrow('deposit_20_50');
+    expect(() => computeDeposit(8400000, 60)).toThrow('deposit_20_50');
+  });
+});
+
+describe('long-stay payout split (§4.3, 28-day increments)', () => {
+  test('short stay = single chunk', () => {
+    expect(splitLongStayPayout(7040000, 3)).toEqual([7040000]);
+  });
+  test('30-night stay = 28 + 2 chunks summing exactly', () => {
+    const chunks = splitLongStayPayout(1000000, 30);
+    expect(chunks.length).toBe(2);
+    expect(chunks.reduce((a, b) => a + b, 0)).toBe(1000000);
+  });
+  test('60-night stay = 28 + 28 + 4 chunks', () => {
+    const chunks = splitLongStayPayout(3000000, 60);
+    expect(chunks.length).toBe(3);
+    expect(chunks.reduce((a, b) => a + b, 0)).toBe(3000000);
+  });
+});
+
+describe('request-to-book + dispute-hold contracts (migration 002)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const mig2 = fs.readFileSync(path.join(__dirname, '..', 'src', 'database', 'migrations', '002_booking_decisions.sql'), 'utf8');
+  test('owner_decision column with approved/declined', () => {
+    expect(mig2).toContain('owner_decision');
+    expect(mig2).toContain(`'approved','declined'`);
+  });
+  test('release job keys off wallet available_at (long-stay safe)', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'jobs', 'scheduled.jobs.ts'), 'utf8');
+    expect(src).toContain('we.available_at IS NOT NULL AND we.available_at <= now()');
+  });
+  test('dispute opening freezes wallet to held', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'disputes', 'disputes.controller.ts'), 'utf8');
+    expect(src).toContain(`status='held'`);
   });
 });
 

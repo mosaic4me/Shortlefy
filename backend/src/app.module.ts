@@ -11,9 +11,11 @@ import { JobsModule } from './jobs/jobs.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ReviewsModule } from './reviews/reviews.module';
+import { DisputesModule } from './disputes/disputes.module';
+import { WishlistModule } from './wishlist/wishlist.module';
 import { AdminModule } from './admin/admin.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, IdentityModule, OwnersModule, PropertiesModule, BookingsModule, PaymentsModule, WalletModule, JobsModule, MessagingModule, NotificationsModule, ReviewsModule, AdminModule],
+  imports: [DatabaseModule, AuthModule, IdentityModule, OwnersModule, PropertiesModule, BookingsModule, PaymentsModule, WalletModule, JobsModule, MessagingModule, NotificationsModule, ReviewsModule, DisputesModule, WishlistModule, AdminModule],
 })
 export class AppModule {}

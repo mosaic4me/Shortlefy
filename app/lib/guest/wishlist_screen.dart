@@ -1,7 +1,34 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/providers.dart';
 
-// Wishlist: saved properties in custom boards (local-first in v1; server boards v1.5).
-class WishlistScreen extends StatelessWidget {
+// Wishlist: server-side boards (migration 003). Create board, add current
+// property from Detail via board picker (Detail passes property id).
+class WishlistScreen extends ConsumerStatefulWidget {
   const WishlistScreen({super.key});
-  @override Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Wishlist')), body: const Center(child: Text('Saved properties, organized into boards.')));
+  @override ConsumerState<WishlistScreen> createState() => _WState();
+}
+class _WState extends ConsumerState<WishlistScreen> {
+  List<dynamic> boards = [];
+  final titleCtl = TextEditingController();
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try { boards = await api.get('/wishlist/boards') as List? ?? []; } catch (_) { boards = []; }
+    setState(() {});
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(appBar: AppBar(title: const Text('Wishlist')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Row(children: [Expanded(child: TextField(controller: titleCtl, decoration: const InputDecoration(hintText: 'New board name'))),
+          IconButton(icon: const Icon(Icons.add), onPressed: () async {
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            await api.post('/wishlist/boards', {'title': titleCtl.text});
+            titleCtl.clear(); _load();
+          })]),
+        for (final b in boards)
+          ExpansionTile(title: Text(b['title'] ?? ''), children: [for (final it in (b['items'] as List? ?? [])) ListTile(title: Text(it['title'] ?? ''), subtitle: Text(it['neighborhood'] ?? ''))]),
+      ]));
+  }
 }

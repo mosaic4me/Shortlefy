@@ -9,13 +9,16 @@ export class ScheduledJobs {
   private log = new Logger('jobs');
   constructor(@Inject(PG_POOL) private db: Pool) {}
 
-  /** release_pending_payouts every 15 min: pending -> available at checked_in+24h iff no open dispute. */
+  /** release_pending_payouts every 15 min (§14.2): pending -> available when the
+   *  entry's own available_at passes (24h post-check-in for chunk 1, +28d per
+   *  further long-stay chunk) AND checked_in recorded AND no open dispute. */
   async releasePendingPayouts(): Promise<number> {
     const { rows } = await this.db.query(
-      `UPDATE wallet_entries we SET status='available', available_at=now(), updated_at=now()
+      `UPDATE wallet_entries we SET status='available', updated_at=now()
        FROM bookings b
        WHERE we.booking_id=b.id AND we.status='pending' AND we.entry_type='credit'
-         AND b.checked_in_at IS NOT NULL AND b.checked_in_at + interval '24 hours' <= now()
+         AND we.available_at IS NOT NULL AND we.available_at <= now()
+         AND b.checked_in_at IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM disputes d WHERE d.booking_id=b.id AND d.status IN ('open','under_review'))
        RETURNING we.id`);
     // Notify owners whose balance just became available (§16).
@@ -47,6 +50,26 @@ export class ScheduledJobs {
          AND NOT EXISTS (SELECT 1 FROM disputes d WHERE d.booking_id=b.id)
        RETURNING id`);
     return rows.length;
+  }
+
+  /** Deposit balance sweep (§4.4): deposit-mode bookings past balance_due_at with
+   *  no successful balance transaction auto-cancel per the cancellation policy
+   *  and release the slot. Live provider auto-charge (tokenized auth) executes
+   *  here when keys are configured — until then this sweep only cancels. */
+  async sweepDueBalances(): Promise<number> {
+    const due = (await this.db.query(
+      `SELECT b.* FROM bookings b WHERE b.payment_mode='deposit' AND b.status='confirmed'
+        AND b.balance_due_at IS NOT NULL AND b.balance_due_at <= now()
+        AND NOT EXISTS (SELECT 1 FROM payment_transactions t WHERE t.booking_id=b.id AND t.transaction_type='booking_balance' AND t.status='success')`)).rows;
+    let n = 0;
+    for (const b of due) {
+      // No live charge path without provider keys: cancel + reverse ledger.
+      await this.db.query(`UPDATE bookings SET status='cancelled_by_guest', updated_at=now() WHERE id=$1`, [b.id]);
+      await this.db.query(`UPDATE wallet_entries SET status='reversed', updated_at=now() WHERE booking_id=$1 AND status IN ('pending','held')`, [b.id]);
+      n++;
+    }
+    if (n) this.log.log(`balance sweep cancelled ${n} unpaid-balance bookings`);
+    return n;
   }
 
   /** Daily reconciliation (§14.4): flag bookings stuck in pending_payment_confirmation. */

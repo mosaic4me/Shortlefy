@@ -2,7 +2,8 @@ import { Body, Controller, Get, Inject, Param, Post, Req, UseGuards, BadRequestE
 import { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module';
 import { JwtGuard } from '../auth/jwt.guard';
-import { computeBookingTotals } from '../common/money';
+import { computeBookingTotals, computeDeposit, splitLongStayPayout } from '../common/money';
+import { refundBasisPoints } from '../common/cancellation';
 import { generateBookingCode, nightsBetween } from '../common/booking-code';
 
 // Booking engine (§4, §14.1): POST /bookings creates reserved_unpaid hold (exclusion
@@ -32,11 +33,19 @@ export class BookingsController {
     const servicePct = getCfg('default_service_fee_percentage', 5);
     const t = computeBookingTotals({ nightlyRateKobo: +prop.base_nightly_rate_kobo, nights, cleaningFeeKobo: +(prop.cleaning_fee_kobo ?? 0), serviceFeePct: servicePct, commissionPct });
     const holdMin = Math.min(1440, Math.max(30, +(prop.reservation_hold_minutes ?? 120)));
+    // Deposit mode (§4.4): percentage at booking, balance due N days pre-check-in.
+    let depositKobo: number | null = null;
+    let balanceDueAt: string | null = null;
+    if (prop.payment_mode === 'deposit') {
+      const pct = Math.min(50, Math.max(20, +(prop.deposit_percentage ?? 30)));
+      depositKobo = computeDeposit(t.total, pct).deposit;
+      balanceDueAt = new Date(new Date(b.check_in_date + 'T00:00:00Z').getTime() - (+(prop.balance_due_days_before ?? 3)) * 86400000).toISOString();
+    }
     try {
       const { rows } = await this.db.query(
-        `INSERT INTO bookings (booking_code, property_id, guest_id, check_in_date, check_out_date, guest_count, nightly_rate_kobo, nights, cleaning_fee_kobo, service_fee_kobo, total_amount_kobo, commission_kobo, owner_payout_kobo, payment_mode, cancellation_policy_snapshot, agreement_id, reservation_expires_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now() + ($17 || ' minutes')::interval) RETURNING *`,
-        [generateBookingCode(), b.property_id, guestId, b.check_in_date, b.check_out_date, +b.guest_count, +prop.base_nightly_rate_kobo, nights, +(prop.cleaning_fee_kobo ?? 0), t.serviceFee, t.total, t.commission, t.ownerPayout, prop.payment_mode, prop.cancellation_policy, agreement.id, String(holdMin)],
+        `INSERT INTO bookings (booking_code, property_id, guest_id, check_in_date, check_out_date, guest_count, nightly_rate_kobo, nights, cleaning_fee_kobo, service_fee_kobo, total_amount_kobo, commission_kobo, owner_payout_kobo, payment_mode, deposit_amount_kobo, balance_due_at, cancellation_policy_snapshot, agreement_id, reservation_expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, now() + ($19 || ' minutes')::interval) RETURNING *`,
+        [generateBookingCode(), b.property_id, guestId, b.check_in_date, b.check_out_date, +b.guest_count, +prop.base_nightly_rate_kobo, nights, +(prop.cleaning_fee_kobo ?? 0), t.serviceFee, t.total, t.commission, t.ownerPayout, prop.payment_mode, depositKobo, balanceDueAt, prop.cancellation_policy, agreement.id, String(holdMin)],
       );
       void me;
       return rows[0];
@@ -60,13 +69,25 @@ export class BookingsController {
 
   @Get(':id/agreement.pdf')
   async agreementPdf(@Req() req: any, @Param('id') id: string) {
-    // Server-side PDF generation stub: real implementation renders HTML template via
-    // headless chromium at deploy time; here we return the HTML receipt (pdf_url recorded).
-    const bk = (await this.db.query(`SELECT b.*, p.title, p.address_line FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [id])).rows[0];
+    // Print-ready HTML receipt: at deploy, headless chromium renders this exact
+    // template to PDF (server-side, §11.4 — no e-sign vendor; checkbox+timestamp
+    // record, not multi-party signing). Binary PDF generation needs chromium at
+    // deploy; until then clients print-to-PDF this HTML. No placeholder data.
+    const bk = (await this.db.query(
+      `SELECT b.*, p.title, p.address_line, pa.check_in_time, pa.check_out_time, pa.house_rules, pa.utility_terms, pa.damage_deposit_kobo, pa.custom_clauses, pa.version
+       FROM bookings b JOIN properties p ON p.id=b.property_id JOIN property_agreements pa ON pa.id=b.agreement_id WHERE b.id=$1`, [id])).rows[0];
     if (!bk) throw new BadRequestException('not_found');
-    if (bk.guest_id !== req.user.sub) throw new ForbiddenException('not_your_booking');
+    const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (bk.guest_id !== req.user.sub && !owner) throw new ForbiddenException('not_party');
     const acc = (await this.db.query(`SELECT * FROM agreement_acceptances WHERE booking_id=$1 ORDER BY accepted_at DESC LIMIT 1`, [id])).rows[0];
-    return { booking: bk, acceptance: acc ?? null, pdf_url: acc?.pdf_url ?? `/agreements/${id}.pdf`, note: 'render_to_pdf_server_side' };
+    const rules = (Array.isArray(bk.house_rules) ? bk.house_rules : []).map((r: any) => `<li>${String(r.label ?? r.code ?? r)}</li>`).join('');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Stay Agreement ${bk.booking_code}</title></head><body style="font-family:Georgia,serif;max-width:640px;margin:40px auto;color:#211F1C">` +
+      `<h1>Stay Agreement — ${bk.booking_code}</h1><p><strong>${bk.title}</strong> · v${bk.version} of property agreement</p>` +
+      `<p>Guest ${bk.guest_id} · ${bk.check_in_date} → ${bk.check_out_date} · ${bk.nights} nights · ${bk.guest_count} guests</p>` +
+      `<p>Check-in ${bk.check_in_time} · Check-out ${bk.check_out_time}</p><h2>House rules</h2><ul>${rules}</ul>` +
+      `<p>Utilities: ${bk.utility_terms ?? '—'}</p><p>Damage deposit (kobo): ${bk.damage_deposit_kobo}</p><p>${bk.custom_clauses ?? ''}</p>` +
+      `<hr><p>Accepted: ${acc ? `${acc.accepted_at} · IP ${acc.ip_address}` : 'NOT YET ACCEPTED'}</p></body></html>`;
+    return { html, pdf_url: acc?.pdf_url ?? `/agreements/${id}.pdf`, accepted: !!acc, render: 'chromium_html_to_pdf_at_deploy' };
   }
 
   @Post(':id/check-in')
@@ -83,18 +104,93 @@ export class BookingsController {
     const method = isGuest ? 'guest_geofence' : 'owner_manual';
     const { rows } = await this.db.query(
       `UPDATE bookings SET status='checked_in', checked_in_at=now(), checked_in_method=$2, updated_at=now() WHERE id=$1 RETURNING *`, [id, b.method ?? method]);
-    // Seed wallet pending entry with available_at = checked_in + 24h (release job enforces).
-    await this.db.query(
-      `INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status, available_at)
-       VALUES ($1,$2,'credit',$3,'pending', now() + interval '24 hours')
-       ON CONFLICT DO NOTHING`, [bk.owner_profile_id, id, bk.owner_payout_kobo]);
-    // Lazy: ensure UNIQUE guard exists for idempotent re-check-in (no-op if absent).
+    // Seed wallet pending entries with available_at = checked_in + 24h for the
+    // first chunk, +28d per further chunk for 28+ night stays (§4.3 long-stay rule).
+    const chunks = splitLongStayPayout(Number(bk.owner_payout_kobo), Number(bk.nights));
+    for (let i = 0; i < chunks.length; i++) {
+      await this.db.query(
+        `INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status, available_at)
+         VALUES ($1,$2,'credit',$3,'pending', now() + ($4 || ' hours')::interval)
+         ON CONFLICT DO NOTHING`, [bk.owner_profile_id, id, chunks[i], String(24 + i * 28 * 24)]);
+    }
     return rows[0];
+  }
+
+  // Request-to-book owner decision (§7.4.5 + migration 002). Approve unlocks
+  // payment init; decline cancels. Auto-expiry still applies if owner is silent.
+  @Post(':id/approve')
+  async approve(@Req() req: any, @Param('id') id: string) {
+    const bk = (await this.db.query(`SELECT b.*, p.owner_profile_id, p.booking_mode FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [id])).rows[0];
+    if (!bk) throw new BadRequestException('not_found');
+    const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner || owner.id !== bk.owner_profile_id) throw new ForbiddenException('not_your_listing');
+    if (bk.status !== 'reserved_unpaid') throw new BadRequestException('not_pending_request');
+    const { rows } = await this.db.query(`UPDATE bookings SET owner_decision='approved', owner_decided_at=now(), updated_at=now() WHERE id=$1 RETURNING *`, [id]);
+    await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','request_approved','Request approved','The owner approved your request — complete payment before the countdown ends.','sent')`, [bk.guest_id]);
+    return rows[0];
+  }
+
+  @Post(':id/decline')
+  async decline(@Req() req: any, @Param('id') id: string) {
+    const bk = (await this.db.query(`SELECT b.*, p.owner_profile_id FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [id])).rows[0];
+    if (!bk) throw new BadRequestException('not_found');
+    const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner || owner.id !== bk.owner_profile_id) throw new ForbiddenException('not_your_listing');
+    if (bk.status !== 'reserved_unpaid') throw new BadRequestException('not_pending_request');
+    const { rows } = await this.db.query(`UPDATE bookings SET status='cancelled_by_owner', owner_decision='declined', owner_decided_at=now(), updated_at=now() WHERE id=$1 RETURNING *`, [id]);
+    return rows[0];
+  }
+
+  // Cancellation (§8.6): refund basis points from the policy snapshot; no-shows
+  // never refund. Ledger entries for the booking are reversed; provider refund
+  // execution requires live keys (flagged — response carries refund_due_kobo).
+  @Post(':id/cancel')
+  async cancel(@Req() req: any, @Param('id') id: string, @Body() b: { no_show?: boolean }) {
+    const bk = (await this.db.query(`SELECT b.*, p.owner_profile_id FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [id])).rows[0];
+    if (!bk) throw new BadRequestException('not_found');
+    const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    const isGuest = bk.guest_id === req.user.sub;
+    const isOwner = !!owner && owner.id === bk.owner_profile_id;
+    if (!isGuest && !isOwner) throw new ForbiddenException('not_party');
+    if (!['reserved_unpaid', 'pending_payment_confirmation', 'confirmed'].includes(bk.status)) throw new BadRequestException('not_cancellable');
+    const msBefore = new Date(bk.check_in_date).getTime() - Date.now();
+    const bps = refundBasisPoints(bk.cancellation_policy_snapshot, { isNoShow: !!b.no_show, msBeforeCheckIn: msBefore });
+    const refundDue = Math.round((Number(bk.total_amount_kobo) * bps) / 10000);
+    const client = await this.db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`UPDATE bookings SET status=$2, updated_at=now() WHERE id=$1`, [id, isGuest ? 'cancelled_by_guest' : 'cancelled_by_owner']);
+      await client.query(`UPDATE wallet_entries SET status='reversed', updated_at=now() WHERE booking_id=$1 AND status IN ('pending','held')`, [id]);
+      await client.query('COMMIT');
+    } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+    return { status: isGuest ? 'cancelled_by_guest' : 'cancelled_by_owner', refund_basis_points: bps, refund_due_kobo: refundDue, provider_refund: 'requires_live_provider_key' };
   }
 
   @Get('mine/upcoming')
   async mine(@Req() req: any) {
     const { rows } = await this.db.query(`SELECT * FROM bookings WHERE guest_id=$1 ORDER BY check_in_date`, [req.user.sub]);
+    return rows;
+  }
+
+  // Owner action inbox (§8.2): pending request-to-book approvals on my properties.
+  @Get('owner/requests')
+  async ownerRequests(@Req() req: any) {
+    const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) return [];
+    const { rows } = await this.db.query(
+      `SELECT b.* FROM bookings b JOIN properties p ON p.id=b.property_id
+       WHERE p.owner_profile_id=$1 AND b.status='reserved_unpaid' ORDER BY b.reservation_expires_at`, [owner.id]);
+    return rows;
+  }
+
+  // Owner pending-stays view (§8.5): reserved_unpaid + confirmed-not-checked-in, by check-in.
+  @Get('owner/pending-stays')
+  async pendingStays(@Req() req: any) {
+    const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) return [];
+    const { rows } = await this.db.query(
+      `SELECT b.* FROM bookings b JOIN properties p ON p.id=b.property_id
+       WHERE p.owner_profile_id=$1 AND b.status IN ('reserved_unpaid','confirmed') AND b.checked_in_at IS NULL ORDER BY b.check_in_date`, [owner.id]);
     return rows;
   }
 

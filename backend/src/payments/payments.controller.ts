@@ -19,8 +19,10 @@ export class PaymentsController {
   @Post('bookings/:id/pay')
   @UseGuards(JwtGuard)
   async initPay(@Req() req: any, @Param('id') id: string, @Body() b: { provider: 'paystack' | 'monnify' }) {
-    const bk = (await this.db.query(`SELECT b.*, u.email FROM bookings b JOIN users u ON u.id=b.guest_id WHERE b.id=$1`, [id])).rows[0];
+    const bk = (await this.db.query(`SELECT b.*, u.email, p.booking_mode FROM bookings b JOIN users u ON u.id=b.guest_id JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [id])).rows[0];
     if (!bk || bk.guest_id !== req.user.sub) throw new BadRequestException('not_your_booking');
+    // Request-to-book (§7.4.5): owner must approve before payment init; instant books skip this.
+    if (bk.booking_mode === 'request' && (bk as any).owner_decision !== 'approved') throw new BadRequestException('owner_approval_required');
     // Identity gate: verify before FIRST payment (§7.1).
     const me = (await this.db.query(`SELECT identity_status, email FROM users WHERE id=$1`, [req.user.sub])).rows[0];
     if (me.identity_status !== 'verified') throw new BadRequestException('identity_verification_required');

@@ -19,6 +19,16 @@ export class MessagingController {
     return rows[0];
   }
 
+  @Get('mine/list')
+  async mine(@Req() req: any) {
+    const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    const { rows } = await this.db.query(
+      `SELECT c.*, (SELECT body FROM messages m WHERE m.conversation_id=c.id ORDER BY created_at DESC LIMIT 1) AS last_body
+       FROM conversations c WHERE c.guest_id=$1 OR ($2 IS NOT NULL AND c.owner_profile_id=$2) ORDER BY c.created_at DESC`,
+      [req.user.sub, owner?.id ?? null]);
+    return rows;
+  }
+
   @Get(':id/messages')
   async list(@Req() req: any, @Param('id') id: string) {
     const c = (await this.db.query(`SELECT * FROM conversations WHERE id=$1`, [id])).rows[0];

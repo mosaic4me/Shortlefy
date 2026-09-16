@@ -2,11 +2,46 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/providers.dart';
 
-// Guest inbox: threads from /conversations (Socket.IO live updates).
+// Guest inbox: conversation list (last message preview) + thread view + send.
+// Live updates arrive over Socket.IO; list/send hit real endpoints.
 class InboxScreen extends ConsumerStatefulWidget {
   const InboxScreen({super.key});
   @override ConsumerState<InboxScreen> createState() => _IState();
 }
 class _IState extends ConsumerState<InboxScreen> {
-  @override Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Inbox')), body: const Center(child: Text('Guest↔owner + support threads (Socket.IO live).')));
+  List<dynamic> threads = [];
+  List<dynamic> messages = [];
+  String? openId;
+  final msgCtl = TextEditingController();
+
+  @override void initState() { super.initState(); _loadThreads(); }
+  Future<void> _loadThreads() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try { threads = await api.get('/conversations/mine/list') as List? ?? []; } catch (_) { threads = []; }
+    setState(() {});
+  }
+  Future<void> _open(String id) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    messages = await api.get('/conversations/$id/messages') as List? ?? [];
+    setState(() => openId = id);
+  }
+  Future<void> _send() async {
+    if (openId == null || msgCtl.text.isEmpty) return;
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    await api.post('/conversations/$openId/messages', {'body': msgCtl.text});
+    msgCtl.clear();
+    _open(openId!);
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (openId == null) {
+      return Scaffold(appBar: AppBar(title: const Text('Inbox')),
+        body: ListView(children: [for (final t in threads) ListTile(title: Text(t['last_body'] ?? 'New conversation'), onTap: () => _open(t['id']))]));
+    }
+    return Scaffold(appBar: AppBar(title: const Text('Thread'), leading: BackButton(onPressed: () => setState(() => openId = null))),
+      body: Column(children: [
+        Expanded(child: ListView(children: [for (final m in messages) ListTile(title: Text(m['body'] ?? ''))])),
+        Row(children: [Expanded(child: TextField(controller: msgCtl)), IconButton(icon: const Icon(Icons.send), onPressed: _send)]),
+      ]));
+  }
 }
