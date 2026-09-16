@@ -4,9 +4,14 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 17):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 107/107 pass. Route audit: all 83 client calls map to real server routes.
-Session-17 changes server-side (+ role-switch gate in Profile).
+**Verified baseline (2026-09-16, session 18 — APK track):**
+- Backend: `tsc` clean, `jest` 107/107 (unchanged).
+- Flutter: `flutter analyze` — **No issues found** in both `app/` and (after withValues migration) `packages/shortlefy_ui` (2 real errors fixed: JS-style `slice`, Stepper `shrinkWrap`; 2 warnings fixed).
+- Android scaffolding generated (`com.mosaicventures.shortlefy`), INTERNET + cleartext manifest for local backend, `flutter analyze` clean committed.
+- Blocker worked around, not skipped: Gradle 9.3.1 dist download over throttled link (Java IPv6 DNS fixed via preferIPv4Stack; wrapper pointed at cached 9.1.0 → rejected by AGP, reverted to 9.3.1-bin; corrupt concurrent-writer download discarded; clean BITS transfer SHA-256-verified, seeded, unzipped).
+- **APK BUILT + INSTALLED + LAUNCHED**: `app-release.apk` (58.4MB) and `app-x86_64-release.apk` (21.8MB) in `app/build/app/outputs/flutter-apk/` (gitignored). Installed `com.mosaicventures.shortlefy` on emulator-5554 (Android 16); MainActivity visible/resumed, PID alive, zero FATAL/Dart errors in logcat.
+- Install caveat: emulator userdata 94% full (third-party apps) — universal APK didn't fit; x86_64 split installed cleanly. Do NOT wipe without operator approval.
+- Runtime config baked: `API_BASE_URL=http://10.0.2.2:3000` (emulator→host). Backend not running yet — app launches to Discover (empty state) until `npm run start:dev` serves :3000. Maps blank without `GOOGLE_MAPS_API_KEY` (expected).
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
