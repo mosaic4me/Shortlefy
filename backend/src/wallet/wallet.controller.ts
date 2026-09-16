@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Post, Req, UseGuards, BadRequestException } from '@nestjs/common';
+import { Body, Controller, Get, Header, Inject, Post, Req, UseGuards, BadRequestException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { randomUUID } from 'crypto';
 import { PG_POOL } from '../database/database.module';
@@ -56,6 +56,7 @@ export class WalletController {
 
   // Revenue export (§8.5): per-booking CSV download of the ledger.
   @Get('export.csv')
+  @Header('Content-Type', 'text/csv')
   async exportCsv(@Req() req: any) {
     const o = await this.ownerOf(req.user.sub);
     const { rows } = await this.db.query(

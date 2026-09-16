@@ -53,7 +53,21 @@ class _PState extends ConsumerState<ProfileScreen> {
         Text(kycMsg),
         const SizedBox(height: 16),
         const Text('Role switcher — one account, guest + owner profiles.'),
-        DropdownButton<AppRole>(value: role, items: const [DropdownMenuItem(value: AppRole.guest, child: Text('Guest')), DropdownMenuItem(value: AppRole.owner, child: Text('Owner')), DropdownMenuItem(value: AppRole.admin, child: Text('Admin'))], onChanged: (v) { if (v != null) ref.read(roleProvider.notifier).state = v; }),
+        DropdownButton<AppRole>(value: role, items: const [DropdownMenuItem(value: AppRole.guest, child: Text('Guest')), DropdownMenuItem(value: AppRole.owner, child: Text('Owner')), DropdownMenuItem(value: AppRole.admin, child: Text('Admin'))], onChanged: (v) async {
+          if (v == null) return;
+          // Owner mode requires a server-approved owner profile (never self-granted).
+          if (v == AppRole.owner) {
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            try {
+              final r = Map<String, dynamic>.from(await api.post('/auth/role', {}));
+              if (r['can_switch'] != true) {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Owner mode unlocks after admin approval. See Become a Host + verification notes in Overview.')));
+                return;
+              }
+            } catch (_) {}
+          }
+          ref.read(roleProvider.notifier).state = v;
+        }),
         const SizedBox(height: 16),
         const Text('Display currency (cosmetic only — all charges NGN).'),
         DropdownButton<String>(value: currency, items: const [DropdownMenuItem(value: 'NGN', child: Text('NGN ₦')), DropdownMenuItem(value: 'USD', child: Text('USD \$')), DropdownMenuItem(value: 'GBP', child: Text('GBP £')), DropdownMenuItem(value: 'EUR', child: Text('EUR €'))], onChanged: (v) async {

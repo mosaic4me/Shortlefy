@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, UseGuards, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Body, Controller, Get, Header, Inject, Param, Patch, Post, Query, Req, UseGuards, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module';
 import { JwtGuard } from '../auth/jwt.guard';
@@ -302,7 +302,10 @@ export class PropertiesController {
   @Post(':id/submit')
   @UseGuards(JwtGuard)
   async submit(@Req() req: any, @Param('id') id: string) {
-    await this.assertOwner(req.user.sub, id);
+    const { prop } = await this.assertOwner(req.user.sub, id);
+    // Only non-live listings can enter review — resubmitting an active property
+    // must never silently take it offline.
+    if (!['draft', 'rejected', 'paused'].includes(prop.status)) throw new BadRequestException('not_submittable');
     const photos = (await this.db.query(`SELECT COUNT(*) c FROM property_media WHERE property_id=$1 AND media_type='photo'`, [id])).rows[0].c;
     if (+photos < 8) throw new BadRequestException('min_8_photos');
     const agr = (await this.db.query(`SELECT id FROM property_agreements WHERE property_id=$1 AND is_active=true LIMIT 1`, [id])).rows[0];
@@ -314,7 +317,9 @@ export class PropertiesController {
   @Post(':id/pause')
   @UseGuards(JwtGuard)
   async pause(@Req() req: any, @Param('id') id: string, @Body() b: { paused: boolean }) {
-    await this.assertOwner(req.user.sub, id);
+    const { prop } = await this.assertOwner(req.user.sub, id);
+    // Pause/unpause only moves between active<->paused (never publishes a draft).
+    if (!['active', 'paused'].includes(prop.status)) throw new BadRequestException('not_pausable');
     const { rows } = await this.db.query(`UPDATE properties SET status=$2 WHERE id=$1 RETURNING *`, [id, b.paused ? 'paused' : 'active']);
     return rows[0];
   }
@@ -362,6 +367,7 @@ export class PropertiesController {
   // iCal export (v2 calendar-sync precursor): confirmed/checked-in bookings +
   // manual blocks as VEVENTs, one feed per property (owner-guarded).
   @Get(':id/calendar.ics')
+  @Header('Content-Type', 'text/calendar')
   @UseGuards(JwtGuard)
   async ics(@Req() req: any, @Param('id') id: string) {
     await this.assertAccess(req.user.sub, id, 'any');

@@ -53,9 +53,9 @@ export class OwnersController {
   @Post('accept-host-terms')
   async acceptTerms(@Req() req: any) {
     // Platform-level Host Terms acceptance (separate from per-property guest agreement).
-    // Status stays pending_review until admin approves — never self-approved (§2.2).
+    // Never demotes an approved owner back to review on re-accept.
     const { rows } = await this.db.query(
-      `UPDATE owner_profiles SET onboarding_status='pending_review' WHERE user_id=$1 RETURNING *`, [req.user.sub],
+      `UPDATE owner_profiles SET onboarding_status=CASE WHEN onboarding_status='approved' THEN 'approved' ELSE 'pending_review' END WHERE user_id=$1 RETURNING *`, [req.user.sub],
     );
     return rows[0];
   }

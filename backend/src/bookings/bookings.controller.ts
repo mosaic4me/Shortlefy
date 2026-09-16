@@ -277,6 +277,7 @@ export class BookingsController {
     // Take rate applies here too (commission + service computed, not zeroed).
     const orig = (await this.db.query(`SELECT * FROM bookings WHERE id=$1`, [id])).rows[0];
     if (!orig || orig.guest_id !== req.user.sub) throw new ForbiddenException('not_your_booking');
+    if (!['confirmed', 'checked_in', 'completed'].includes(orig.status)) throw new BadRequestException('not_extendable');
     const from = orig.check_out_date.toISOString?.().slice(0, 10) ?? String(orig.check_out_date).slice(0, 10);
     const extraNights = nightsBetween(from, b.new_check_out_date);
     const cfg = (await this.db.query(`SELECT key, value FROM platform_config WHERE key IN ('default_commission_percentage','default_service_fee_percentage')`)).rows;

@@ -52,7 +52,7 @@ export class PaymentsController {
   async payBalance(@Req() req: any, @Param('id') id: string, @Body() b: { provider: 'paystack' | 'monnify' }) {
     const bk = (await this.db.query(`SELECT b.*, u.email FROM bookings b JOIN users u ON u.id=b.guest_id WHERE b.id=$1`, [id])).rows[0];
     if (!bk || bk.guest_id !== req.user.sub) throw new BadRequestException('not_your_booking');
-    if (bk.payment_mode !== 'deposit' || bk.status !== 'confirmed') throw new BadRequestException('no_balance_due');
+    if (bk.payment_mode !== 'deposit' || !['confirmed', 'checked_in'].includes(bk.status)) throw new BadRequestException('no_balance_due');
     const paid = (await this.db.query(`SELECT COALESCE(SUM(amount_kobo),0)::bigint s FROM payment_transactions WHERE booking_id=$1 AND status='success'`, [id])).rows[0];
     const remaining = Number(bk.total_amount_kobo) - Number(paid.s);
     if (remaining <= 0) throw new BadRequestException('nothing_due');

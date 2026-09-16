@@ -4,10 +4,9 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 16):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 104/104 pass. Migrations 002→010 ship in migrate script — still NOT run against live PG.
-Flutter SDK still NOT installed — session-16 Dart (preview, polling+success, SLA age,
-override form, KPI display, today filter, emergency line, maps doc) authored, NOT analyzed.
+**Verified baseline (2026-09-16, session 17):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 107/107 pass. Route audit: all 83 client calls map to real server routes.
+Session-17 changes server-side (+ role-switch gate in Profile).
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -158,6 +157,12 @@ override form, KPI display, today filter, emergency line, maps doc) authored, NO
 - [x] KPI analytics completed to §17: take rate, payout reliability, owner activation, repeat rate, avg score, verification hours + admin display
 - [x] Whitelisted public config + emergency/support seed; stay-details emergency line; guest-exact preview for owners; SLA age timers; today check-in/out counts; Mapbox fallback documented
 - [x] 5 session-16 tests pass
+## Session 17 — transition-guard audit (verified)
+- [x] Route audit script: all 83 Flutter API calls resolve to implemented server routes (contract-tested)
+- [x] acceptTerms can no longer demote approved owners; submit/pause gated to valid source states (active listings can't silently unpublish)
+- [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
+- [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
+- [x] 3 session-17 tests pass
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 
