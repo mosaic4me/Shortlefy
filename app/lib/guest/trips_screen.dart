@@ -34,6 +34,26 @@ class _TState extends ConsumerState<TripsScreen> {
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
     ));
   }
+  Future<void> _openDispute(Map<String, dynamic> t) async {
+    final cat = ['misrepresented', 'safety_issue', 'property_damage', 'no_show_contest', 'other'];
+    String sel = cat.first;
+    final desc = TextEditingController();
+    final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Open a dispute (freezes payout)'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        DropdownButton<String>(value: sel, items: [for (final c in cat) DropdownMenuItem(value: c, child: Text(c))], onChanged: (v) => sel = v!),
+        TextField(controller: desc, decoration: const InputDecoration(hintText: 'What happened?')),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('File'))],
+    ));
+    if (go != true) return;
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      await api.post('/disputes', {'booking_id': t['id'], 'category': sel, 'description': desc.text});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dispute opened — payout frozen pending review.')));
+      _load();
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
   Future<void> _review(String bookingId) async {
     if (!mounted) return;
     final comment = TextEditingController();
@@ -60,6 +80,7 @@ class _TState extends ConsumerState<TripsScreen> {
           trailing: (t['status'] == 'confirmed' || t['status'] == 'checked_in')
             ? Row(mainAxisSize: MainAxisSize.min, children: [
                 TextButton(onPressed: () => _stayDetails(Map<String, dynamic>.from(t)), child: const Text('Stay details')),
+                TextButton(onPressed: () => _openDispute(Map<String, dynamic>.from(t)), child: const Text('Dispute')),
                 if (t['status'] == 'confirmed') TextButton(onPressed: () => _arrive(t['id']), child: const Text("I've arrived")),
                 if (t['status'] == 'checked_in') TextButton(onPressed: () => _review(t['id']), child: const Text('Review')),
               ])

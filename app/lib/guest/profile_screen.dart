@@ -15,6 +15,7 @@ class _PState extends ConsumerState<ProfileScreen> {
   String kycMsg = '';
   String currency = 'NGN';
   String language = 'en';
+  List<dynamic> notifications = [];
   @override
   void initState() {
     super.initState();
@@ -22,6 +23,7 @@ class _PState extends ConsumerState<ProfileScreen> {
       final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
         try {
         final me = await api.get('/account/me');
+        notifications = await api.get('/notifications/mine') as List? ?? [];
         if (mounted) setState(() { currency = me['display_currency'] ?? 'NGN'; language = me['display_language'] ?? 'en'; });
       } catch (_) {}
     });
@@ -65,6 +67,9 @@ class _PState extends ConsumerState<ProfileScreen> {
           await api.patch('/account/preferences', {'display_language': v});
           setState(() => language = v);
         }),
+        const SizedBox(height: 16),
+        const Text('Notifications'),
+        for (final n in notifications.take(20)) ListTile(title: Text(n['title'] ?? ''), subtitle: Text('${n['event']} · ${n['status']}')),
         const SizedBox(height: 16),
         const Text('Privacy (NDPA): request deletion of your data.'),
         TextButton(onPressed: () async {

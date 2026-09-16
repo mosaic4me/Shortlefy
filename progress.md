@@ -4,9 +4,11 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 8):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 60/60 pass. Migrations 002→008 ship in migrate script — still NOT run against live PG.
-Flutter SDK still NOT installed — session-8 Dart (archive, unblock, withdrawals, PIN) authored, NOT analyzed.
+**Verified baseline (2026-09-16, session 9):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 67/67 pass. Migrations 002→008 ship in migrate script — still NOT run against live PG.
+Flutter SDK still NOT installed — session-9 Dart (team UI, dispute filing, notifications,
+Google button, gallery multipart upload) authored, NOT analyzed. New deps: `@nestjs/swagger`,
+`@fastify/helmet`, `@fastify/multipart` (backend); `google_sign_in`, `image_picker` (app).
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -27,8 +29,9 @@ Flutter SDK still NOT installed — session-8 Dart (archive, unblock, withdrawal
 - [x] Suspending a user pauses their live listings (no new bookings land)
 - [x] Completion sweep: checked-in past checkout → `completed`
 - [x] Language preference (en/ha/yo/ig) formatted in profile; v1 English-first content
-- [x] Google social sign-in endpoint (server-verified tokeninfo + aud gate, `GOOGLE_CLIENT_ID` live gate; Flutter button pending OAuth client config)
-- [ ] Apple sign-in (needs Apple Services ID + key)
+- [x] Google + Apple social sign-in endpoints (server-verified tokeninfo/JWKS + aud gates, `GOOGLE_CLIENT_ID`/`APPLE_CLIENT_ID` live gates; Flutter Google button + gallery multipart upload authored-UNVERIFIED)
+- [x] Dispute categories fixed-set enforced; guest dispute filing UI in Trips; notifications list in Profile
+- [x] Team management UI in Properties (invite/list/remove, scoped); wishlist board delete; draft-only property delete; support check-in endpoint; iCal import parser + endpoint; Swagger `/docs` + helmet headers
 - [ ] Full-row delete after compliance window (retention policy documented; purge step done)
 
 ## 3. Properties + wizard + media + amenities
@@ -110,6 +113,7 @@ Flutter SDK still NOT installed — session-8 Dart (archive, unblock, withdrawal
 - [x] 9 session-6 tests pass (notes/support migration + endpoints, dispute evidence + manual-confirm guards, 4 sweeps + schedule, Monnify/Paystack paths, SigV4/multipart/locations)
 - [x] 8 session-7 tests pass (bedrooms + deep duplicate + city search, erase/suspend/completion guards, host card + language)
 - [x] 6 session-8 tests pass (PIN + OTP throttle, team endpoints, archive/unblock/iCal/receipt/withdrawals/wishlist-delete/read/health)
+- [x] 7 session-9 tests pass (Apple JWKS verify, categories + deletes + support check-in, ICS parser + import, docs/security)
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

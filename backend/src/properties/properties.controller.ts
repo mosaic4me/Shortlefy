@@ -190,6 +190,25 @@ export class PropertiesController {
     return rows[0];
   }
 
+  // iCal import: paste an external feed (Airbnb/Vrbo export) to block those ranges
+  // for personal/external holds. Parsed server-side; invalid events skipped.
+  @Post(':id/calendar-import')
+  @UseGuards(JwtGuard)
+  async icsImport(@Req() req: any, @Param('id') id: string, @Body() b: { ics: string }) {
+    await this.assertOwner(req.user.sub, id);
+    if (!b.ics || b.ics.length > 1024 * 1024) throw new BadRequestException('bad_ics');
+    const { parseIcs } = require('../common/ics');
+    const ranges = parseIcs(b.ics);
+    let n = 0;
+    for (const r of ranges) {
+      await this.db.query(
+        `INSERT INTO availability_blocks (property_id, start_date, end_date, reason) VALUES ($1,$2,$3,'owner_block')
+         ON CONFLICT DO NOTHING`, [id, r.start, r.end]);
+      n++;
+    }
+    return { ok: true, imported: n };
+  }
+
   @Post(':id/agreement')
   @UseGuards(JwtGuard)
   async setAgreement(@Req() req: any, @Param('id') id: string, @Body() b: any) {
@@ -242,6 +261,16 @@ export class PropertiesController {
        JOIN owner_profiles op ON op.id=p.owner_profile_id WHERE ab.id=$1 AND op.user_id=$2`, [blockId, req.user.sub])).rows[0];
     if (!blk) throw new ForbiddenException('not_your_block');
     await this.db.query(`DELETE FROM availability_blocks WHERE id=$1`, [blockId]);
+    return { ok: true };
+  }
+
+  // Delete a draft (or rejected) listing. Live history is never deleted — archive instead.
+  @Post(':id/delete')
+  @UseGuards(JwtGuard)
+  async deleteDraft(@Req() req: any, @Param('id') id: string) {
+    const { prop } = await this.assertOwner(req.user.sub, id);
+    if (!['draft', 'rejected'].includes(prop.status)) throw new BadRequestException('only_draft');
+    await this.db.query(`DELETE FROM properties WHERE id=$1`, [id]);
     return { ok: true };
   }
 

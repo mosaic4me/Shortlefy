@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 
@@ -24,6 +26,9 @@ class _PState extends ConsumerState<PropertiesScreen> {
   final fIn = TextEditingController(text: '14:00');
   final fOut = TextEditingController(text: '12:00');
   final fDur = TextEditingController();
+  final teamPhone = TextEditingController();
+  String teamScope = 'calendar_only';
+  List<dynamic> team = [];
   String? locId;
   List<dynamic> locations = [];
   String fType = 'apartment';
@@ -70,10 +75,29 @@ class _PState extends ConsumerState<PropertiesScreen> {
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
 
-  // Media upload needs image_picker + platform setup; until the Flutter toolchain
-  // runs here this path is authored-UNVERIFIED (see progress.md). Server enforces caps.
+  Future<void> _loadTeam() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try { team = await api.post('/owners/team/list', {'property_id': propCtl.text}) as List? ?? []; } catch (_) { team = []; }
+    setState(() {});
+  }
+
+  // Gallery upload → multipart POST /properties/:id/media-upload. Authored-UNVERIFIED
+  // until `flutter analyze` runs (no SDK on this machine); server enforces caps.
   Future<void> _uploadMedia() async {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pick media via gallery (image_picker) then POST multipart /media-upload — pending toolchain verify.')));
+    try {
+      final picker = ImagePicker();
+      final isVideo = fDur.text.isNotEmpty;
+      final XFile? f = isVideo
+          ? await picker.pickVideo(source: ImageSource.gallery)
+          : await picker.pickImage(source: ImageSource.gallery);
+      if (f == null) return;
+      final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+      final uri = Uri.parse('${api.baseUrl}/properties/${propCtl.text}/media-upload?media_type=${isVideo ? 'video' : 'photo'}${isVideo ? '&duration_seconds=${fDur.text}' : ''}');
+      final req = http.MultipartRequest('POST', uri)..headers['Authorization'] = 'Bearer ${ref.read(sessionProvider)}';
+      req.files.add(await http.MultipartFile.fromPath('file', f.path));
+      final res = await req.send();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.statusCode < 300 ? 'Uploaded — compression queued.' : 'Upload failed ${res.statusCode}')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
   Future<void> _createDraft() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
@@ -132,6 +156,22 @@ class _PState extends ConsumerState<PropertiesScreen> {
         const Divider(),
         const Text('Step 7 — Submit for verification (needs ≥8 photos + agreement)'),
         ShortlefyButton(label: 'Submit', onPressed: _submit),
+        const Divider(),
+        const Text('Team access (v1.5): scoped co-managers per property'),
+        Row(children: [Expanded(child: TextField(controller: teamPhone, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'Co-manager phone'))),
+          DropdownButton<String>(value: teamScope, items: const [DropdownMenuItem(value: 'calendar_only', child: Text('Calendar')), DropdownMenuItem(value: 'full', child: Text('Full'))], onChanged: (v) => setState(() => teamScope = v!)),
+          IconButton(icon: const Icon(Icons.person_add), onPressed: () async {
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            await api.post('/owners/team/invite', {'property_id': propCtl.text, 'phone_number': teamPhone.text, 'permission_scope': teamScope});
+            _loadTeam();
+          }),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadTeam)]),
+        for (final m in team) ListTile(title: Text(m['full_name'] ?? m['phone_number'] ?? ''), subtitle: Text(m['permission_scope'] ?? ''),
+          trailing: IconButton(icon: const Icon(Icons.remove), onPressed: () async {
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            await api.post('/owners/team/remove', {'property_id': propCtl.text, 'user_id': m['user_id']});
+            _loadTeam();
+          })),
       ]),
       floatingActionButton: FloatingActionButton(onPressed: _createDraft, child: const Icon(Icons.add)),
     );

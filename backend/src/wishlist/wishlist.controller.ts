@@ -41,4 +41,10 @@ export class WishlistController {
     await this.db.query(`DELETE FROM wishlist_items WHERE board_id=$1 AND property_id=$2`, [id, b.property_id]);
     return { ok: true };
   }
+
+  @Post('boards/:id/delete')
+  async deleteBoard(@Req() req: any, @Param('id') id: string) {
+    await this.db.query(`DELETE FROM wishlist_boards WHERE id=$1 AND guest_id=$2`, [id, req.user.sub]);
+    return { ok: true };
+  }
 }

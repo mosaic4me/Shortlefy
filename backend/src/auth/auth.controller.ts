@@ -117,6 +117,42 @@ export class AuthController {
     return { access_token: token, user };
   }
 
+  // Apple social sign-in (§7.1). Requires APPLE_CLIENT_ID (Services ID, live gate).
+  // The identityToken JWT is verified server-side against Apple's JWKS (RS256,
+  // iss appleid.apple.com, aud = our Services ID, exp fresh) — no Apple secret
+  // needed for verification. Hidden-relay emails without an address are rejected.
+  @Post('apple')
+  async apple(@Body() body: { identity_token: string }) {
+    const clientId = process.env.APPLE_CLIENT_ID ?? '';
+    if (!clientId) throw new BadRequestException('provider_not_configured');
+    if (!body.identity_token) throw new BadRequestException('id_token_required');
+    const crypto = require('crypto');
+    const b64u = (s: string) => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+    const [hB64, pB64, sigB64] = body.identity_token.split('.');
+    if (!hB64 || !pB64 || !sigB64) throw new UnauthorizedException('bad_apple_token');
+    const header = JSON.parse(b64u(hB64));
+    const payload = JSON.parse(b64u(pB64));
+    const jwks: any = await (await fetch('https://appleid.apple.com/auth/keys')).json();
+    const jwk = (jwks.keys ?? []).find((k: any) => k.kid === header.kid && k.kty === 'RSA');
+    if (!jwk) throw new UnauthorizedException('bad_apple_key');
+    const key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+    const sig = Buffer.from(sigB64.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    if (!crypto.verify('sha256', Buffer.from(`${hB64}.${pB64}`), key, sig)) throw new UnauthorizedException('bad_apple_sig');
+    if (payload.iss !== 'https://appleid.apple.com' || payload.aud !== clientId) throw new UnauthorizedException('bad_audience');
+    if (payload.exp * 1000 < Date.now()) throw new UnauthorizedException('expired_apple_token');
+    const email = String(payload.email ?? '');
+    if (!email) throw new BadRequestException('email_required');
+    let user = (await this.db.query(`SELECT id, phone_number, full_name FROM users WHERE email=$1`, [email])).rows[0];
+    if (!user) {
+      user = (await this.db.query(
+        `INSERT INTO users (phone_number, email, full_name) VALUES ($1,$2,$3) RETURNING id, phone_number, full_name`,
+        [`APPLE_${payload.sub}`, email, 'Guest'],
+      )).rows[0];
+    }
+    const token = await this.jwt.signAsync({ sub: user.id });
+    return { access_token: token, user };
+  }
+
   @Post('role')
   async myRoles(@Req() req: any) {    const userId = (req as any).user?.sub ?? (req as any).user?.id;
     if (!userId) throw new UnauthorizedException('no_session');

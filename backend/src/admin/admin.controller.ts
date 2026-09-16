@@ -109,6 +109,23 @@ export class AdminController {
     }
   }
 
+  // Support check-in (§4.3 third path): ops marks a confirmed guest arrived by phone.
+  // Seeds the same long-stay-split wallet entries as the guest/owner paths.
+  @Post('bookings/:id/check-in')
+  async supportCheckIn(@Req() req: any, @Param('id') id: string) {
+    await this.assertAdmin(req.user.sub);
+    const bk = (await this.db.query(`SELECT b.*, p.owner_profile_id FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [id])).rows[0];
+    if (!bk || bk.status !== 'confirmed' || bk.checked_in_at) throw new BadRequestException('not_checkinable');
+    const { splitLongStayPayout } = require('../common/money');
+    const { rows } = await this.db.query(`UPDATE bookings SET status='checked_in', checked_in_at=now(), checked_in_method='support_manual', updated_at=now() WHERE id=$1 RETURNING *`, [id]);
+    const chunks = splitLongStayPayout(Number(bk.owner_payout_kobo), Number(bk.nights));
+    for (let i = 0; i < chunks.length; i++) {
+      await this.db.query(`INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status, available_at) VALUES ($1,$2,'credit',$3,'pending', now() + ($4 || ' hours')::interval) ON CONFLICT DO NOTHING`, [bk.owner_profile_id, id, chunks[i], String(24 + i * 28 * 24)]);
+    }
+    await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'booking.support_checkin','bookings',$2,'{}')`, [req.user.sub, id]);
+    return rows[0];
+  }
+
   @Get('config')
   async getConfig(@Req() req: any) {
     await this.assertAdmin(req.user.sub);

@@ -14,6 +14,10 @@ export class DisputesController {
   @Post()
   async open(@Req() req: any, @Body() b: { booking_id: string; category: string; description: string }) {
     if (!b.booking_id || !b.category || !b.description) throw new BadRequestException('missing_fields');
+    // Fixed category set (§10.3): guest misrepresented/safety, owner damage/no-show
+    // contest, system no-check-in. Anything else is rejected, not free text.
+    const allowed = ['misrepresented', 'safety_issue', 'property_damage', 'no_show_contest', 'no_check_in', 'other'];
+    if (!allowed.includes(b.category)) throw new BadRequestException('bad_category');
     const bk = (await this.db.query(`SELECT b.*, p.owner_profile_id FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [b.booking_id])).rows[0];
     if (!bk) throw new BadRequestException('not_found');
     const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 
@@ -48,6 +49,19 @@ class _AuthState extends ConsumerState<AuthScreen> {
     } catch (e) { setState(() => err = '$e'); }
   }
 
+  // Google sign-in (google_sign_in). Authored-UNVERIFIED until `flutter pub get` +
+  // OAuth client IDs exist; server verifies the id_token (aud gate).
+  Future<void> _google() async {
+    try {
+      final accounts = GoogleSignIn(scopes: ['email']);
+      final acct = await accounts.signIn();
+      if (acct == null) return;
+      final auth = await acct.authentication;
+      final r = await ref.read(apiProvider).post('/auth/google', {'id_token': auth.idToken});
+      _authed(r['access_token']);
+    } catch (e) { setState(() => err = '$e'); }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -65,6 +79,9 @@ class _AuthState extends ConsumerState<AuthScreen> {
         TextField(controller: emailCtl, decoration: const InputDecoration(hintText: 'Email')),
         TextField(controller: passCtl, obscureText: true, decoration: const InputDecoration(hintText: 'Password')),
         ShortlefyButton(label: 'Log in', onPressed: _emailLogin, primary: false),
+        const Divider(),
+        const Text('Social (needs platform OAuth config — see BUILD_LOG)'),
+        ShortlefyButton(label: 'Continue with Google', onPressed: _google, primary: false),
       ]),
     );
   }
