@@ -18,6 +18,8 @@ class _AState extends ConsumerState<AdminShell> {
   Map<String, dynamic>? analytics;
   List<dynamic> users = [];
   List<dynamic> curated = [];
+  List<dynamic> audit = [];
+  List<dynamic> featured = [];
   final reasonCtl = TextEditingController();
   final resolutionCtl = TextEditingController();
   final keyCtl = TextEditingController();
@@ -35,6 +37,7 @@ class _AState extends ConsumerState<AdminShell> {
       if (tab == 4) analytics = Map<String, dynamic>.from(await api.get('/admin/analytics') as Map);
       if (tab == 5) users = await api.get('/admin/users?q=${userQCtl.text}') as List? ?? [];
       if (tab == 6) curated = await api.get('/collections') as List? ?? [];
+      if (tab == 7) { audit = await api.get('/admin/audit-log') as List? ?? []; featured = await api.get('/admin/featured-requests') as List? ?? []; }
     } catch (_) {}
     setState(() {});
   }
@@ -113,6 +116,7 @@ class _AState extends ConsumerState<AdminShell> {
             NavigationRailDestination(icon: Icon(Icons.analytics), label: Text('Stats')),
             NavigationRailDestination(icon: Icon(Icons.people), label: Text('Users')),
             NavigationRailDestination(icon: Icon(Icons.collections), label: Text('Curated')),
+            NavigationRailDestination(icon: Icon(Icons.history), label: Text('Audit')),
           ]),
         Expanded(child: Padding(padding: const EdgeInsets.all(20), child: ListView(children: [
           if (i == 0) ...[
@@ -183,6 +187,26 @@ class _AState extends ConsumerState<AdminShell> {
                 await api.post("/admin/users/${u['id']}/suspend", {'suspended': u['is_suspended'] != true});
                 _load(5);
               })),
+          ],
+          if (i == 7) ...[
+            const Text('Featured requests (approve → attach to collection)'),
+            for (final f in featured) ListTile(title: Text('${f['title']}'), subtitle: Text(f['id']),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(icon: const Icon(Icons.check), onPressed: () async {
+                  final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                  final first = (curated.isNotEmpty ? curated.first['id'] : null);
+                  if (first == null) return;
+                  await api.post("/admin/featured-requests/${f['id']}/decision", {'approve': true, 'collection_id': first});
+                  _load(7);
+                }),
+                IconButton(icon: const Icon(Icons.close), onPressed: () async {
+                  final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                  await api.post("/admin/featured-requests/${f['id']}/decision", {'approve': false});
+                  _load(7);
+                }),
+              ])),
+            const Text('Audit log (latest 200)'),
+            for (final a in audit.take(100)) ListTile(title: Text(a['action'] ?? ''), subtitle: Text('${a['target_table']} · ${a['created_at']}')),
           ],
         ]))),
       ]),

@@ -20,7 +20,7 @@ class _CState extends ConsumerState<CheckoutScreen> {
   String? bookingId;
   String phase = 'review';
   String provider = 'paystack';
-  final guestsCtl = TextEditingController(text: '2');
+  Map<String, dynamic>? quote;
 
   Future<void> _reserve() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
@@ -28,6 +28,7 @@ class _CState extends ConsumerState<CheckoutScreen> {
       final b = await api.post('/bookings', {
         'property_id': widget.property['id'], 'check_in_date': widget.checkIn, 'check_out_date': widget.checkOut, 'guest_count': widget.guests,
       });
+      setState(() => quote = Map<String, dynamic>.from(b as Map));
       await api.post("/bookings/${b['id']}/accept-agreement", {});
       final pay = await api.post("/bookings/${b['id']}/pay", {'provider': provider});
       setState(() { bookingId = b['id']; phase = 'confirming'; });
@@ -50,8 +51,12 @@ class _CState extends ConsumerState<CheckoutScreen> {
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(children: [
-          GlassPanel(child: Text('Total: ${formatKobo(((widget.property['base_nightly_rate_kobo'] ?? 0) as int) * 2)} + fees (live breakdown at payment init)')),
-          TextField(controller: guestsCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Guests')),
+          GlassPanel(child: Text(quote == null
+              ? 'Total: ${formatKobo(((widget.property['base_nightly_rate_kobo'] ?? 0) as int) * 2)} + fees (live breakdown at payment init)'
+              : (quote!['payment_mode'] == 'deposit'
+                  ? 'Due now (deposit): ${formatKobo(quote!['deposit_amount_kobo'] ?? 0)}\nBalance auto-charges before ${quote!['balance_due_at'] ?? ''}\nTotal: ${formatKobo(quote!['total_amount_kobo'] ?? 0)}'
+                  : 'Due now (full): ${formatKobo(quote!['total_amount_kobo'] ?? 0)}'))),
+          Text('Guests: ${widget.guests} · ${widget.checkIn} → ${widget.checkOut}'),
           DropdownButton<String>(value: provider, items: const [DropdownMenuItem(value: 'paystack', child: Text('Paystack')), DropdownMenuItem(value: 'monnify', child: Text('Monnify'))], onChanged: (v) => setState(() => provider = v!)),
           const SizedBox(height: 12),
           ShortlefyButton(label: phase == 'review' ? 'Pay now' : 'Confirming your payment…', onPressed: phase == 'review' ? _reserve : null),

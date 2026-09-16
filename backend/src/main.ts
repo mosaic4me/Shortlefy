@@ -10,6 +10,9 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter({ logger: true }));
   await (app as any).register(require('@fastify/helmet'));
+  // Raw body buffer for webhook signature verification (JSON re-serialization
+  // would break HMAC checks — a real signature-bypass risk, fixed here).
+  await (app as any).register(require('fastify-raw-body'), { field: 'rawBody', global: true, runFirst: true });
   // Multipart uploads (property media): 100MB cap, enforced per-type inside the handler.
   await (app as any).register(require('@fastify/multipart'), { limits: { fileSize: 100 * 1024 * 1024 } });
   const docs = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle('Shortlefy API').setVersion('1.0').addBearerAuth().build());

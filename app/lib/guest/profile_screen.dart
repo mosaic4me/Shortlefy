@@ -11,6 +11,8 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 class _PState extends ConsumerState<ProfileScreen> {
   final kycCtl = TextEditingController();
+  final pwCur = TextEditingController();
+  final pwNew = TextEditingController();
   String kycType = 'nin';
   String kycMsg = '';
   String currency = 'NGN';
@@ -67,6 +69,17 @@ class _PState extends ConsumerState<ProfileScreen> {
           await api.patch('/account/preferences', {'display_language': v});
           setState(() => language = v);
         }),
+        const SizedBox(height: 16),
+        const Text('Change password (email users)'),
+        Row(children: [Expanded(child: TextField(controller: pwCur, obscureText: true, decoration: const InputDecoration(hintText: 'Current'))),
+          Expanded(child: TextField(controller: pwNew, obscureText: true, decoration: const InputDecoration(hintText: 'New (8+)'))),
+          IconButton(icon: const Icon(Icons.key), onPressed: () async {
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            try {
+              await api.post('/account/password', {'current_password': pwCur.text, 'new_password': pwNew.text});
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password updated.')));
+            } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+          })]),
         const SizedBox(height: 16),
         const Text('Notifications'),
         for (final n in notifications.take(20)) ListTile(title: Text(n['title'] ?? ''), subtitle: Text('${n['event']} · ${n['status']}')),

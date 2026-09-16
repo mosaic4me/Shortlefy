@@ -30,8 +30,10 @@ export class PaymentsController {
     const acc = (await this.db.query(`SELECT id FROM agreement_acceptances WHERE booking_id=$1 LIMIT 1`, [id])).rows[0];
     if (!acc) throw new BadRequestException('agreement_acceptance_required');
     const reference = `SHF-${Date.now()}-${id.slice(0, 8)}`;
-    const amount = bk.total_amount_kobo;
-    const type = bk.payment_mode === 'deposit' ? 'booking_deposit' : 'booking_full';
+    // Deposit mode (§4.4): charge the deposit now, not the full total.
+    const isDeposit = bk.payment_mode === 'deposit';
+    const amount = isDeposit ? Number(bk.deposit_amount_kobo) : bk.total_amount_kobo;
+    const type = isDeposit ? 'booking_deposit' : 'booking_full';
     const init = b.provider === 'monnify'
       ? await this.monnify.initializeTransaction(me.email ?? 'guest@shortlefy.ng', amount, reference)
       : await this.paystack.initializeTransaction(me.email ?? 'guest@shortlefy.ng', amount, reference);
@@ -40,20 +42,43 @@ export class PaymentsController {
       [id, b.provider, reference, type, amount],
     );
     await this.db.query(`UPDATE bookings SET status='pending_payment_confirmation', updated_at=now() WHERE id=$1 AND status='reserved_unpaid'`, [id]);
-    return { ...init, provider: b.provider, booking_id: id, polling: 'confirming_your_payment' };
+    return { ...init, provider: b.provider, booking_id: id, amount_kobo: amount, polling: 'confirming_your_payment' };
   }
 
-  // ---- Webhooks: signature-verified, idempotent (UNIQUE provider+reference) ----
+  // Balance payment for deposit-mode bookings (§4.4): charges the remainder.
+  // Manual guest action in v1; saved-method auto-charge lands with live provider keys.
+  @Post('bookings/:id/pay-balance')
+  @UseGuards(JwtGuard)
+  async payBalance(@Req() req: any, @Param('id') id: string, @Body() b: { provider: 'paystack' | 'monnify' }) {
+    const bk = (await this.db.query(`SELECT b.*, u.email FROM bookings b JOIN users u ON u.id=b.guest_id WHERE b.id=$1`, [id])).rows[0];
+    if (!bk || bk.guest_id !== req.user.sub) throw new BadRequestException('not_your_booking');
+    if (bk.payment_mode !== 'deposit' || bk.status !== 'confirmed') throw new BadRequestException('no_balance_due');
+    const paid = (await this.db.query(`SELECT COALESCE(SUM(amount_kobo),0)::bigint s FROM payment_transactions WHERE booking_id=$1 AND status='success'`, [id])).rows[0];
+    const remaining = Number(bk.total_amount_kobo) - Number(paid.s);
+    if (remaining <= 0) throw new BadRequestException('nothing_due');
+    const reference = `SHF-BAL-${Date.now()}-${id.slice(0, 8)}`;
+    const init = b.provider === 'monnify'
+      ? await this.monnify.initializeTransaction(bk.email ?? 'guest@shortlefy.ng', remaining, reference)
+      : await this.paystack.initializeTransaction(bk.email ?? 'guest@shortlefy.ng', remaining, reference);
+    await this.db.query(
+      `INSERT INTO payment_transactions (booking_id, provider, provider_reference, transaction_type, amount_kobo, status) VALUES ($1,$2,$3,'booking_balance',$4,'initiated') ON CONFLICT (provider, provider_reference) DO NOTHING`,
+      [id, b.provider, reference, remaining],
+    );
+    return { ...init, provider: b.provider, booking_id: id, amount_kobo: remaining, polling: 'confirming_your_payment' };
+  }
+
+  // ---- Webhooks: signature-verified over the RAW body (never re-serialized JSON),
+  // idempotent (UNIQUE provider+reference) ----
   @Post('webhooks/paystack')
   async paystackWebhook(@Headers('x-paystack-signature') sig: string, @Req() req: any) {
-    const raw = JSON.stringify(req.body ?? {});
+    const raw = typeof req.rawBody === 'string' ? req.rawBody : Buffer.from(req.rawBody ?? JSON.stringify(req.body ?? {})).toString('utf8');
     if (!this.paystack.verifyWebhookSignature(raw, sig || '')) throw new BadRequestException('bad_signature');
     return this.handleProviderEvent('paystack', req.body);
   }
 
   @Post('webhooks/monnify')
   async monnifyWebhook(@Headers('monnify-signature') sig: string, @Req() req: any) {
-    const raw = JSON.stringify(req.body ?? {});
+    const raw = typeof req.rawBody === 'string' ? req.rawBody : Buffer.from(req.rawBody ?? JSON.stringify(req.body ?? {})).toString('utf8');
     if (!this.monnify.verifyWebhookSignature(raw, sig || '')) throw new BadRequestException('bad_signature');
     return this.handleProviderEvent('monnify', req.body);
   }
@@ -100,7 +125,15 @@ export class PaymentsController {
   }
 
   @Post('webhooks/transfers')
-  async transferWebhook(@Body() body: any) {
+  async transferWebhook(@Headers('x-paystack-signature') psig: string, @Headers('monnify-signature') msig: string, @Req() req: any, @Body() body: any) {
+    // Transfer callbacks are verified like charges: Paystack HMAC or Monnify HMAC,
+    // whichever provider signed. An unverifiable callback is rejected outright.
+    const raw = typeof req.rawBody === 'string' ? req.rawBody : Buffer.from(req.rawBody ?? JSON.stringify(req.body ?? {})).toString('utf8');
+    const payOk = !!psig && !!process.env.PAYSTACK_SECRET_KEY && this.paystack.verifyWebhookSignature(raw, psig);
+    const monOk = !!msig && !!process.env.MONNIFY_WEBHOOK_SECRET && this.monnify.verifyWebhookSignature(raw, msig);
+    if (!payOk && !monOk) throw new BadRequestException('bad_signature');
+    // Without a live key there is nothing that can legitimately call this; stub
+    // transfer codes are reconciled by the operator, never auto-confirmed here.
     // Paystack transfer.success / Monnify disbursement callback: update withdrawals; failures re-credit.
     const code: string = body?.data?.transfer_code ?? body?.transfer_code ?? body?.reference ?? '';
     const ok = body?.event === 'transfer.success' || body?.status === 'success' || body?.data?.status === 'success';

@@ -12,6 +12,7 @@ class TripsScreen extends ConsumerStatefulWidget {
 
 class _TState extends ConsumerState<TripsScreen> {
   List<dynamic> trips = [];
+  String tab = 'upcoming';
   @override void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
@@ -69,22 +70,47 @@ class _TState extends ConsumerState<TripsScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Review submitted.')));
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
+  List<dynamic> get filtered {
+    bool inTab(String s) {
+      switch (tab) {
+        case 'upcoming': return ['reserved_unpaid', 'pending_payment_confirmation', 'confirmed'].contains(s);
+        case 'active': return s == 'checked_in' || s == 'disputed';
+        case 'past': return s == 'completed';
+        default: return ['cancelled_by_guest', 'cancelled_by_owner', 'expired'].contains(s);
+      }
+    }
+    return trips.where((t) => inTab(t['status'] ?? '')).toList();
+  }
+
+  Future<void> _payBalance(Map<String, dynamic> t) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      final r = await api.post("/bookings/${t['id']}/pay-balance", {'provider': 'paystack'});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Balance checkout: ${r['authorization_url'] ?? r['checkout_url'] ?? r['amount_kobo']}')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Trips')),
       body: ListView(
         padding: const EdgeInsets.all(16),
-        children: [for (final t in trips) Card(child: ListTile(
-          title: Text(t['booking_code'] ?? ''), subtitle: Text('${t['status']} · ${formatKobo(t['total_amount_kobo'] ?? 0)}'),
-          trailing: (t['status'] == 'confirmed' || t['status'] == 'checked_in')
-            ? Row(mainAxisSize: MainAxisSize.min, children: [
-                TextButton(onPressed: () => _stayDetails(Map<String, dynamic>.from(t)), child: const Text('Stay details')),
-                TextButton(onPressed: () => _openDispute(Map<String, dynamic>.from(t)), child: const Text('Dispute')),
-                if (t['status'] == 'confirmed') TextButton(onPressed: () => _arrive(t['id']), child: const Text("I've arrived")),
-                if (t['status'] == 'checked_in') TextButton(onPressed: () => _review(t['id']), child: const Text('Review')),
-              ])
-            : (t['status'] == 'completed' ? TextButton(onPressed: () => _review(t['id']), child: const Text('Review')) : null)))],
+        children: [
+          Wrap(spacing: 8, children: [for (final t in ['upcoming', 'active', 'past', 'cancelled'])
+            ChoiceChip(label: Text(t), selected: tab == t, onSelected: (_) => setState(() => tab = t))]),
+          for (final t in filtered) Card(child: ListTile(
+            title: Text(t['booking_code'] ?? ''),
+            subtitle: Text('${t['status']} · ${formatKobo(t['total_amount_kobo'] ?? 0)}${t['payment_mode'] == 'deposit' ? ' · deposit ${formatKobo(t['deposit_amount_kobo'] ?? 0)}' : ''}'),
+            trailing: (t['status'] == 'confirmed' || t['status'] == 'checked_in')
+                ? Row(mainAxisSize: MainAxisSize.min, children: [
+                    TextButton(onPressed: () => _stayDetails(Map<String, dynamic>.from(t)), child: const Text('Stay details')),
+                    TextButton(onPressed: () => _openDispute(Map<String, dynamic>.from(t)), child: const Text('Dispute')),
+                    if (t['status'] == 'confirmed' && t['payment_mode'] == 'deposit') TextButton(onPressed: () => _payBalance(Map<String, dynamic>.from(t)), child: const Text('Pay balance')),
+                    if (t['status'] == 'confirmed') TextButton(onPressed: () => _arrive(t['id']), child: const Text("I've arrived")),
+                    if (t['status'] == 'checked_in') TextButton(onPressed: () => _review(t['id']), child: const Text('Review')),
+                  ])
+                : (t['status'] == 'completed' ? TextButton(onPressed: () => _review(t['id']), child: const Text('Review')) : null)))],
       ),
     );
   }

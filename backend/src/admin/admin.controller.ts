@@ -196,6 +196,33 @@ export class AdminController {
     return { ok: true };
   }
 
+  @Get('featured-requests')
+  async featuredList(@Req() req: any) {
+    await this.assertAdmin(req.user.sub);
+    return (await this.db.query(
+      `SELECT f.*, p.title FROM featured_requests f JOIN properties p ON p.id=f.property_id WHERE f.status='pending' ORDER BY f.created_at`)).rows;
+  }
+
+  @Post('featured-requests/:id/decision')
+  async featuredDecision(@Req() req: any, @Param('id') id: string, @Body() b: { approve: boolean; collection_id?: string }) {
+    await this.assertAdmin(req.user.sub);
+    const fr = (await this.db.query(`SELECT * FROM featured_requests WHERE id=$1`, [id])).rows[0];
+    if (!fr) throw new BadRequestException('not_found');
+    if (b.approve && !b.collection_id) throw new BadRequestException('collection_required');
+    await this.db.query(`UPDATE featured_requests SET status=$2, decided_at=now() WHERE id=$1`, [id, b.approve ? 'approved' : 'rejected']);
+    if (b.approve) {
+      await this.db.query(`INSERT INTO curated_collection_properties (collection_id, property_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [b.collection_id, fr.property_id]);
+    }
+    await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'featured.decide','featured_requests',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
+    return { ok: true };
+  }
+
+  @Get('audit-log')
+  async auditLog(@Req() req: any) {
+    await this.assertAdmin(req.user.sub);
+    return (await this.db.query(`SELECT * FROM admin_audit_log ORDER BY created_at DESC LIMIT 200`)).rows;
+  }
+
   // Final erasure after the compliance window (§15.4): deletes the account row
   // (cascades owner profile, boards, notifications). Only after a handled request.
   @Post('deletion-requests/:id/erase')

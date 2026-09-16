@@ -119,6 +119,19 @@ export class OwnersController {
     return { ok: true };
   }
 
+  // Featured placement request (§13 v1.5+): owner asks, admin approves into a
+  // curated collection. Provider charging for featuring lands with live keys.
+  @Post('featured-request')
+  async featuredRequest(@Req() req: any, @Body() b: { property_id: string }) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) throw new BadRequestException('not_an_owner');
+    const prop = (await this.db.query(`SELECT id FROM properties WHERE id=$1 AND owner_profile_id=$2 AND status='active'`, [b.property_id, owner.id])).rows[0];
+    if (!prop) throw new BadRequestException('property_not_active');
+    const { rows } = await this.db.query(
+      `INSERT INTO featured_requests (property_id, owner_profile_id) VALUES ($1,$2) RETURNING *`, [b.property_id, owner.id]);
+    return rows[0];
+  }
+
   // Owner analytics/ops suite (§8.5): per-property + portfolio revenue, occupancy
   // (rolling 30-day), market-median price for same neighborhood/bedroom bracket
   // from Shortlefy's own anonymized booking data (plain SQL heuristics, no ML),

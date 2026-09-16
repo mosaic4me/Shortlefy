@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Req, UseGuards, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Post, Query, Req, UseGuards, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module';
 import { JwtGuard } from '../auth/jwt.guard';
@@ -41,18 +41,24 @@ export class BookingsController {
       depositKobo = computeDeposit(t.total, pct).deposit;
       balanceDueAt = new Date(new Date(b.check_in_date + 'T00:00:00Z').getTime() - (+(prop.balance_due_days_before ?? 3)) * 86400000).toISOString();
     }
-    try {
-      const { rows } = await this.db.query(
-        `INSERT INTO bookings (booking_code, property_id, guest_id, check_in_date, check_out_date, guest_count, nightly_rate_kobo, nights, cleaning_fee_kobo, service_fee_kobo, total_amount_kobo, commission_kobo, owner_payout_kobo, payment_mode, deposit_amount_kobo, balance_due_at, cancellation_policy_snapshot, agreement_id, reservation_expires_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, now() + ($19 || ' minutes')::interval) RETURNING *`,
-        [generateBookingCode(), b.property_id, guestId, b.check_in_date, b.check_out_date, +b.guest_count, +prop.base_nightly_rate_kobo, nights, +(prop.cleaning_fee_kobo ?? 0), t.serviceFee, t.total, t.commission, t.ownerPayout, prop.payment_mode, depositKobo, balanceDueAt, prop.cancellation_policy, agreement.id, String(holdMin)],
-      );
-      void me;
-      return rows[0];
-    } catch (e: any) {
-      if (String(e?.constraint ?? e?.code) === 'no_overlapping_confirmed_bookings' || String(e?.code) === '23P01') throw new BadRequestException('dates_unavailable');
-      throw e;
+    // Booking-code collisions (6-char space) retry instead of 500ing.
+    let lastErr: any = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const { rows } = await this.db.query(
+          `INSERT INTO bookings (booking_code, property_id, guest_id, check_in_date, check_out_date, guest_count, nightly_rate_kobo, nights, cleaning_fee_kobo, service_fee_kobo, total_amount_kobo, commission_kobo, owner_payout_kobo, payment_mode, deposit_amount_kobo, balance_due_at, cancellation_policy_snapshot, agreement_id, reservation_expires_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, now() + ($19 || ' minutes')::interval) RETURNING *`,
+          [generateBookingCode(), b.property_id, guestId, b.check_in_date, b.check_out_date, +b.guest_count, +prop.base_nightly_rate_kobo, nights, +(prop.cleaning_fee_kobo ?? 0), t.serviceFee, t.total, t.commission, t.ownerPayout, prop.payment_mode, depositKobo, balanceDueAt, prop.cancellation_policy, agreement.id, String(holdMin)],
+        );
+        void me;
+        return rows[0];
+      } catch (e: any) {
+        if (String(e?.constraint ?? e?.code) === 'no_overlapping_confirmed_bookings' || String(e?.code) === '23P01') throw new BadRequestException('dates_unavailable');
+        if (String(e?.code) === '23505') { lastErr = e; continue; } // booking_code (or similar) collision → retry
+        throw e;
+      }
     }
+    throw lastErr ?? new BadRequestException('booking_failed');
   }
 
   @Post(':id/accept-agreement')
@@ -196,6 +202,23 @@ export class BookingsController {
       nightly_rate_kobo: bk.nightly_rate_kobo, cleaning_fee_kobo: bk.cleaning_fee_kobo, service_fee_kobo: bk.service_fee_kobo,
       total_amount_kobo: bk.total_amount_kobo, status: bk.status, payments,
     };
+  }
+
+  // Unified owner calendar feed (§8.2/8.4): bookings + manual blocks with property
+  // titles across the portfolio in one range query (multi-property calendar UI).
+  @Get('owner/calendar')
+  async ownerCalendar(@Req() req: any, @Query('from') from: string, @Query('to') to: string) {
+    const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) return { bookings: [], blocks: [] };
+    const bookings = (await this.db.query(
+      `SELECT b.id, b.booking_code, b.property_id, p.title, b.check_in_date, b.check_out_date, b.status
+       FROM bookings b JOIN properties p ON p.id=b.property_id
+       WHERE p.owner_profile_id=$1 AND b.date_range && daterange($2::date, $3::date, '[)')`, [owner.id, from, to])).rows;
+    const blocks = (await this.db.query(
+      `SELECT ab.id, ab.property_id, p.title, ab.start_date, ab.end_date, ab.reason FROM availability_blocks ab
+       JOIN properties p ON p.id=ab.property_id WHERE p.owner_profile_id=$1
+       AND daterange(ab.start_date, ab.end_date, '[]') && daterange($2::date, $3::date, '[)')`, [owner.id, from, to])).rows;
+    return { bookings, blocks };
   }
 
   @Get('mine/upcoming')

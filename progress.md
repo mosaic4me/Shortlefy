@@ -4,11 +4,11 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 9):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 67/67 pass. Migrations 002→008 ship in migrate script — still NOT run against live PG.
-Flutter SDK still NOT installed — session-9 Dart (team UI, dispute filing, notifications,
-Google button, gallery multipart upload) authored, NOT analyzed. New deps: `@nestjs/swagger`,
-`@fastify/helmet`, `@fastify/multipart` (backend); `google_sign_in`, `image_picker` (app).
+**Verified baseline (2026-09-16, session 10):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 73/73 pass. Migrations 002→009 ship in migrate script — still NOT run against live PG.
+Flutter SDK still NOT installed — session-10 Dart (trips tabs, deposit quote, pay-balance,
+password change, audit/featured tabs, unified calendar) authored, NOT analyzed.
+New dep: `fastify-raw-body` (signature hardening).
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -114,6 +114,15 @@ Google button, gallery multipart upload) authored, NOT analyzed. New deps: `@nes
 - [x] 8 session-7 tests pass (bedrooms + deep duplicate + city search, erase/suspend/completion guards, host card + language)
 - [x] 6 session-8 tests pass (PIN + OTP throttle, team endpoints, archive/unblock/iCal/receipt/withdrawals/wishlist-delete/read/health)
 - [x] 7 session-9 tests pass (Apple JWKS verify, categories + deletes + support check-in, ICS parser + import, docs/security)
+## Session 10 — money-path defect fixes (verified)
+- [x] **Deposit defect fixed**: pay-init charged the FULL total even in deposit mode — now charges `deposit_amount_kobo`; new `pay-balance` endpoint charges the remainder; checkout shows deposit-now/balance-later; Trips pay-balance action
+- [x] **Webhook signature defect fixed**: HMAC ran over re-serialized JSON (would fail/spoof against real provider payloads) — now `fastify-raw-body` + `req.rawBody`; transfer callbacks verified per-provider (Paystack HMAC or Monnify HMAC, reject otherwise)
+- [x] Booking-code collision retry (23505, 3 attempts) instead of 500
+## Session 10 — closable batch
+- [x] Featured requests (migration 009): owner request → admin approve-into-collection; search ranks featured first; admin UI tab
+- [x] Back-to-draft, unified owner calendar feed (+ ALL mode in calendar UI), audit-log list (+ admin UI), password change (+ profile UI)
+- [x] PATCH cross-field guards (max≥min, balance window 1–30); Trips status tabs
+- [x] 6 session-10 tests pass
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

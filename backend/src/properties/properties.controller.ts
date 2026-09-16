@@ -45,7 +45,8 @@ export class PropertiesController {
         (SELECT url FROM property_media m WHERE m.property_id=p.id AND m.is_cover=true LIMIT 1) AS cover_url,
         (SELECT url FROM property_media m WHERE m.property_id=p.id ORDER BY display_order LIMIT 1) AS first_photo
        FROM properties p JOIN locations l ON l.id=p.location_id WHERE ${where}
-       ORDER BY p.average_rating DESC, p.review_count DESC LIMIT 50`, params);
+       ORDER BY (CASE WHEN EXISTS (SELECT 1 FROM curated_collection_properties c WHERE c.property_id=p.id) THEN 0 ELSE 1 END),
+        p.average_rating DESC, p.review_count DESC LIMIT 50`, params);
     // Exact address NEVER exposed pre-booking: approximate payload only (§7.3).
     return rows.map((r) => ({ ...r, address_line: undefined, geo_point: undefined }));
   }
@@ -124,7 +125,13 @@ export class PropertiesController {
   @Patch(':id')
   @UseGuards(JwtGuard)
   async patchStep(@Req() req: any, @Param('id') id: string, @Body() b: any) {
-    await this.assertOwner(req.user.sub, id);
+    const { prop } = await this.assertOwner(req.user.sub, id);
+    // Cross-field validation against merged values (not just the patch body).
+    const minN = b.min_nights !== undefined ? +b.min_nights : +prop.min_nights;
+    const maxN = b.max_nights !== undefined ? (b.max_nights === null ? null : +b.max_nights) : prop.max_nights;
+    if (minN < 1) throw new BadRequestException('min_nights_gte_1');
+    if (maxN !== null && maxN < minN) throw new BadRequestException('max_lt_min');
+    if (b.balance_due_days_before !== undefined && (+b.balance_due_days_before < 1 || +b.balance_due_days_before > 30)) throw new BadRequestException('balance_window_1_30');
     // Wizard steps 1,2,5,6 persist here (structure/pricing/agreement meta). Media + amenities have dedicated routes.
     const allowed = ['title','description','address_line','property_type','bedroom_count','bathroom_count','max_guests','base_nightly_rate_kobo','weekend_nightly_rate_kobo','cleaning_fee_kobo','min_nights','max_nights','advance_notice_hours','booking_mode','payment_mode','deposit_percentage','balance_due_days_before','reservation_hold_minutes','cancellation_policy'];
     const sets: string[] = []; const params: any[] = [id];
@@ -249,6 +256,16 @@ export class PropertiesController {
   async archive(@Req() req: any, @Param('id') id: string) {
     await this.assertOwner(req.user.sub, id);
     const { rows } = await this.db.query(`UPDATE properties SET status='archived', updated_at=now() WHERE id=$1 RETURNING *`, [id]);
+    return rows[0];
+  }
+
+  // Back to draft (rejected/paused/archived → draft) for rework + resubmission.
+  @Post(':id/back-to-draft')
+  @UseGuards(JwtGuard)
+  async backToDraft(@Req() req: any, @Param('id') id: string) {
+    const { prop } = await this.assertOwner(req.user.sub, id);
+    if (!['rejected', 'paused', 'archived'].includes(prop.status)) throw new BadRequestException('not_returnable');
+    const { rows } = await this.db.query(`UPDATE properties SET status='draft', rejection_reason=NULL, updated_at=now() WHERE id=$1 RETURNING *`, [id]);
     return rows[0];
   }
 

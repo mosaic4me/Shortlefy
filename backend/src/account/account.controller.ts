@@ -30,6 +30,21 @@ export class AccountController {
     return (await this.db.query(`SELECT id, phone_number, email, full_name, display_currency, display_language, identity_status FROM users WHERE id=$1`, [req.user.sub])).rows[0];
   }
 
+  // Password change for email users (OTP covers phone users). Current password
+  // required when one is set; otherwise the session itself authorizes the set.
+  @Post('password')
+  async changePassword(@Req() req: any, @Body() b: { current_password?: string; new_password: string }) {
+    if (!b.new_password || b.new_password.length < 8) throw new BadRequestException('password_min_8');
+    const u = (await this.db.query(`SELECT password_hash FROM users WHERE id=$1`, [req.user.sub])).rows[0];
+    if (u?.password_hash) {
+      const bcrypt = require('bcryptjs');
+      if (!b.current_password || !(await bcrypt.compare(b.current_password, u.password_hash))) throw new BadRequestException('bad_current_password');
+    }
+    const bcrypt = require('bcryptjs');
+    await this.db.query(`UPDATE users SET password_hash=$2 WHERE id=$1`, [req.user.sub, await bcrypt.hash(b.new_password, 10)]);
+    return { ok: true };
+  }
+
   // Optional withdrawal PIN (§8.7 PIN/biometric confirmation): 6-digit, bcrypt-hashed.
   // Once set, every withdrawal must present it. Biometric gate lives client-side.
   @Post('withdrawal-pin')
