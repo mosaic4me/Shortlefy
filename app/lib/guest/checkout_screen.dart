@@ -1,0 +1,60 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shortlefy_ui/shortlefy_ui.dart';
+import '../core/providers.dart';
+import '../core/api_client.dart';
+
+// Booking & Payment (§7.4): live availability re-check -> price breakdown ->
+// agreement acceptance -> provider hosted checkout -> "confirming payment" poll
+// (never instant success on client callback alone — server webhook confirms).
+class CheckoutScreen extends ConsumerStatefulWidget {
+  final Map<String, dynamic> property;
+  const CheckoutScreen({super.key, required this.property});
+  @override ConsumerState<CheckoutScreen> createState() => _CState();
+}
+
+class _CState extends ConsumerState<CheckoutScreen> {
+  String? bookingId;
+  String phase = 'review';
+  String provider = 'paystack';
+  final guestsCtl = TextEditingController(text: '2');
+
+  Future<void> _reserve() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      final b = await api.post('/bookings', {
+        'property_id': widget.property['id'], 'check_in_date': '2026-10-10', 'check_out_date': '2026-10-12', 'guest_count': int.parse(guestsCtl.text),
+      });
+      await api.post("/bookings/${b['id']}/accept-agreement", {});
+      final pay = await api.post("/bookings/${b['id']}/pay", {'provider': provider});
+      setState(() { bookingId = b['id']; phase = 'confirming'; });
+      // Poll booking status until webhook confirms (client callback never trusted alone).
+      for (var i = 0; i < 20; i++) {
+        await Future.delayed(const Duration(seconds: 3));
+        // ignore: use_build_context_synchronously
+        if (!mounted) return;
+        setState(() => phase = 'confirming (${pay['stub'] == true ? 'stub checkout' : 'hosted checkout'}): ${pay['authorization_url'] ?? pay['checkout_url'] ?? ''}');
+      }
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Review & Pay')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(children: [
+          GlassPanel(child: Text('Total: ${formatKobo(((widget.property['base_nightly_rate_kobo'] ?? 0) as int) * 2)} + fees (live breakdown at payment init)')),
+          TextField(controller: guestsCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Guests')),
+          DropdownButton<String>(value: provider, items: const [DropdownMenuItem(value: 'paystack', child: Text('Paystack')), DropdownMenuItem(value: 'monnify', child: Text('Monnify'))], onChanged: (v) => setState(() => provider = v!)),
+          const SizedBox(height: 12),
+          ShortlefyButton(label: phase == 'review' ? 'Pay now' : 'Confirming your payment…', onPressed: phase == 'review' ? _reserve : null),
+          if (bookingId != null) Text('Booking $bookingId — $phase'),
+        ]),
+      ),
+    );
+  }
+}

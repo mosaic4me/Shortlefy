@@ -1,0 +1,175 @@
+import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, UseGuards, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Pool } from 'pg';
+import { PG_POOL } from '../database/database.module';
+import { JwtGuard } from '../auth/jwt.guard';
+import { StorageService } from '../storage/storage.service';
+import { QueuesService } from '../jobs/queues.service';
+
+// Property CRUD + 7-step wizard backend (§8.3). Each step PATCHes the draft independently;
+// submission requires >=8 photos + cover + active agreement; admin approval gates going live (§2.2).
+@Controller('properties')
+export class PropertiesController {
+  constructor(@Inject(PG_POOL) private db: Pool, private storage: StorageService, private queues: QueuesService) {}
+
+  @Get('search')
+  async search(@Query() q: any) {
+    // Only active, admin-approved properties ever reach guests (§2.2).
+    const params: any[] = [];
+    let where = `p.status='active'`;
+    if (q.location_id) { params.push(q.location_id); where += ` AND p.location_id=$${params.length}`; }
+    if (q.property_type) { params.push(q.property_type); where += ` AND p.property_type=$${params.length}`; }
+    if (q.min_bedrooms) { params.push(+q.min_bedrooms); where += ` AND p.bedroom_count>=$${params.length}`; }
+    if (q.max_price_kobo) { params.push(+q.max_price_kobo); where += ` AND p.base_nightly_rate_kobo<=$${params.length}`; }
+    if (q.guests) { params.push(+q.guests); where += ` AND p.max_guests>=$${params.length}`; }
+    if (q.instant_only === 'true') where += ` AND p.booking_mode='instant'`;
+    const { rows } = await this.db.query(
+      `SELECT p.*, l.city, l.neighborhood, l.state,
+        (SELECT url FROM property_media m WHERE m.property_id=p.id AND m.is_cover=true LIMIT 1) AS cover_url,
+        (SELECT url FROM property_media m WHERE m.property_id=p.id ORDER BY display_order LIMIT 1) AS first_photo
+       FROM properties p JOIN locations l ON l.id=p.location_id WHERE ${where}
+       ORDER BY p.average_rating DESC, p.review_count DESC LIMIT 50`, params);
+    // Exact address NEVER exposed pre-booking: approximate payload only (§7.3).
+    return rows.map((r) => ({ ...r, address_line: undefined, geo_point: undefined, approx_lat: null, approx_lng: null }));
+  }
+
+  @Get(':id')
+  async detail(@Param('id') id: string, @Query('for_booking') forBooking?: string) {
+    const p = (await this.db.query(`SELECT p.*, l.city, l.neighborhood, l.state FROM properties p JOIN locations l ON l.id=p.location_id WHERE p.id=$1`, [id])).rows[0];
+    if (!p) throw new BadRequestException('not_found');
+    const media = (await this.db.query(`SELECT * FROM property_media WHERE property_id=$1 ORDER BY display_order`, [id])).rows;
+    const amenities = (await this.db.query(`SELECT a.* FROM property_amenities pa JOIN amenities a ON a.id=pa.amenity_id WHERE pa.property_id=$1`, [id])).rows;
+    const agreement = (await this.db.query(`SELECT * FROM property_agreements WHERE property_id=$1 AND is_active=true ORDER BY version DESC LIMIT 1`, [id])).rows[0] ?? null;
+    const safe: any = { ...p, media, amenities, agreement };
+    if (forBooking !== 'confirmed') { delete safe.address_line; delete safe.geo_point; }
+    return safe;
+  }
+
+  private async assertOwner(userId: string, propertyId: string) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [userId])).rows[0];
+    if (!owner || owner.onboarding_status !== 'approved') throw new ForbiddenException('owner_not_approved');
+    const prop = (await this.db.query(`SELECT * FROM properties WHERE id=$1`, [propertyId])).rows[0];
+    if (!prop || prop.owner_profile_id !== owner.id) throw new ForbiddenException('not_your_property');
+    return { owner, prop };
+  }
+
+  @Post()
+  @UseGuards(JwtGuard)
+  async create(@Req() req: any, @Body() b: any) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner || owner.onboarding_status !== 'approved') throw new ForbiddenException('owner_not_approved');
+    if (!b.location_id || !b.title || !b.geo_lat || !b.geo_lng || !b.max_guests || !b.base_nightly_rate_kobo) throw new BadRequestException('missing_fields');
+    const { rows } = await this.db.query(
+      `INSERT INTO properties (owner_profile_id, location_id, property_type, title, description, address_line, geo_point, bedroom_count, bathroom_count, max_guests, base_nightly_rate_kobo, status)
+       VALUES ($1,$2,$3,$4,$5,$6, ST_SetSRID(ST_MakePoint($7,$8),4326)::geography, $9,$10,$11,$12,'draft') RETURNING *`,
+      [owner.id, b.location_id, b.property_type ?? 'apartment', b.title, b.description ?? '', b.address_line ?? '', +b.geo_lng, +b.geo_lat, b.bedroom_count ?? 0, b.bathroom_count ?? 0, +b.max_guests, +b.base_nightly_rate_kobo],
+    );
+    return rows[0];
+  }
+
+  @Patch(':id')
+  @UseGuards(JwtGuard)
+  async patchStep(@Req() req: any, @Param('id') id: string, @Body() b: any) {
+    await this.assertOwner(req.user.sub, id);
+    // Wizard steps 1,2,5,6 persist here (structure/pricing/agreement meta). Media + amenities have dedicated routes.
+    const allowed = ['title','description','address_line','property_type','bedroom_count','bathroom_count','max_guests','base_nightly_rate_kobo','weekend_nightly_rate_kobo','cleaning_fee_kobo','min_nights','max_nights','advance_notice_hours','booking_mode','payment_mode','deposit_percentage','balance_due_days_before','reservation_hold_minutes','cancellation_policy'];
+    const sets: string[] = []; const params: any[] = [id];
+    for (const k of allowed) if (b[k] !== undefined) { params.push(b[k]); sets.push(`${k}=$${params.length}`); }
+    if (b.reservation_hold_minutes !== undefined) {
+      const v = +b.reservation_hold_minutes;
+      if (v < 30 || v > 1440) throw new BadRequestException('hold_window_30_1440');
+    }
+    if (b.deposit_percentage !== undefined) {
+      const v = +b.deposit_percentage;
+      if ((b.payment_mode === 'deposit' || true) && (v < 20 || v > 50)) throw new BadRequestException('deposit_20_50');
+    }
+    if (!sets.length) return { ok: true };
+    const { rows } = await this.db.query(`UPDATE properties SET ${sets.join(',')}, updated_at=now() WHERE id=$1 RETURNING *`, params);
+    return rows[0];
+  }
+
+  @Post(':id/amenities')
+  @UseGuards(JwtGuard)
+  async setAmenities(@Req() req: any, @Param('id') id: string, @Body() b: { amenity_ids: number[] }) {
+    await this.assertOwner(req.user.sub, id);
+    await this.db.query(`DELETE FROM property_amenities WHERE property_id=$1`, [id]);
+    for (const aid of b.amenity_ids ?? []) await this.db.query(`INSERT INTO property_amenities (property_id, amenity_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [id, aid]);
+    return { ok: true };
+  }
+
+  @Post(':id/media')
+  @UseGuards(JwtGuard)
+  async addMedia(@Req() req: any, @Param('id') id: string, @Body() b: { media_type: 'photo'|'video'; key: string; display_order?: number; is_cover?: boolean }) {
+    await this.assertOwner(req.user.sub, id);
+    const url = this.storage.publicUrl(b.key);
+    const { rows } = await this.db.query(
+      `INSERT INTO property_media (property_id, media_type, url, display_order, is_cover) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [id, b.media_type, url, b.display_order ?? 0, !!b.is_cover],
+    );
+    await this.queues.enqueueMediaCompress(id, rows[0].id);
+    return rows[0];
+  }
+
+  @Post(':id/agreement')
+  @UseGuards(JwtGuard)
+  async setAgreement(@Req() req: any, @Param('id') id: string, @Body() b: any) {
+    await this.assertOwner(req.user.sub, id);
+    if (!b.check_in_time || !b.check_out_time) throw new BadRequestException('checkin_checkout_required');
+    await this.db.query(`UPDATE property_agreements SET is_active=false WHERE property_id=$1`, [id]);
+    const { rows } = await this.db.query(
+      `INSERT INTO property_agreements (property_id, version, check_in_time, check_out_time, house_rules, utility_terms, damage_deposit_kobo, custom_clauses)
+       VALUES ($1, COALESCE((SELECT MAX(version)+1 FROM property_agreements WHERE property_id=$1),1), $2,$3,$4,$5,$6,$7) RETURNING *`,
+      [id, b.check_in_time, b.check_out_time, JSON.stringify(b.house_rules ?? []), b.utility_terms ?? null, b.damage_deposit_kobo ?? 0, b.custom_clauses ?? null],
+    );
+    return rows[0];
+  }
+
+  @Post(':id/submit')
+  @UseGuards(JwtGuard)
+  async submit(@Req() req: any, @Param('id') id: string) {
+    await this.assertOwner(req.user.sub, id);
+    const photos = (await this.db.query(`SELECT COUNT(*) c FROM property_media WHERE property_id=$1 AND media_type='photo'`, [id])).rows[0].c;
+    if (+photos < 8) throw new BadRequestException('min_8_photos');
+    const agr = (await this.db.query(`SELECT id FROM property_agreements WHERE property_id=$1 AND is_active=true LIMIT 1`, [id])).rows[0];
+    if (!agr) throw new BadRequestException('agreement_required');
+    const { rows } = await this.db.query(`UPDATE properties SET status='pending_review', updated_at=now() WHERE id=$1 RETURNING *`, [id]);
+    return rows[0];
+  }
+
+  @Post(':id/pause')
+  @UseGuards(JwtGuard)
+  async pause(@Req() req: any, @Param('id') id: string, @Body() b: { paused: boolean }) {
+    await this.assertOwner(req.user.sub, id);
+    const { rows } = await this.db.query(`UPDATE properties SET status=$2 WHERE id=$1 RETURNING *`, [id, b.paused ? 'paused' : 'active']);
+    return rows[0];
+  }
+
+  @Post(':id/duplicate')
+  @UseGuards(JwtGuard)
+  async duplicate(@Req() req: any, @Param('id') id: string) {
+    const { owner, prop } = await this.assertOwner(req.user.sub, id);
+    const { rows } = await this.db.query(
+      `INSERT INTO properties (owner_profile_id, location_id, property_type, title, description, address_line, geo_point, bedroom_count, bathroom_count, max_guests, base_nightly_rate_kobo, status)
+       SELECT $2, location_id, property_type, title || ' (copy)', description, address_line, geo_point, bedroom_count, bathroom_count, max_guests, base_nightly_rate_kobo, 'draft'
+       FROM properties WHERE id=$1 RETURNING *`, [id, owner.id]);
+    void prop;
+    return rows[0];
+  }
+
+  @Get(':id/availability')
+  async availability(@Param('id') id: string, @Query('from') from: string, @Query('to') to: string) {
+    // Server-authoritative: derived live from bookings (blocking statuses) + availability_blocks.
+    const booked = (await this.db.query(
+      `SELECT check_in_date::text AS s, check_out_date::text AS e FROM bookings WHERE property_id=$1 AND status IN ('confirmed','checked_in','pending_payment_confirmation','reserved_unpaid') AND daterange(check_in_date, check_out_date, '[)') && daterange($2::date, $3::date, '[)')`,
+      [id, from, to])).rows;
+    const blocks = (await this.db.query(`SELECT start_date::text s, end_date::text e FROM availability_blocks WHERE property_id=$1 AND daterange(start_date, end_date, '[]') && daterange($2::date, $3::date, '[)')`, [id, from, to])).rows;
+    return { blocked: [...booked, ...blocks] };
+  }
+
+  @Post(':id/blocks')
+  @UseGuards(JwtGuard)
+  async addBlock(@Req() req: any, @Param('id') id: string, @Body() b: { start_date: string; end_date: string; reason?: string }) {
+    await this.assertOwner(req.user.sub, id);
+    const { rows } = await this.db.query(`INSERT INTO availability_blocks (property_id, start_date, end_date, reason) VALUES ($1,$2,$3,$4) RETURNING *`, [id, b.start_date, b.end_date, b.reason ?? 'owner_block']);
+    return rows[0];
+  }
+}

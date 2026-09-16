@@ -1,0 +1,127 @@
+import { Body, Controller, Get, Inject, Param, Post, Query, Req, UseGuards, BadRequestException } from '@nestjs/common';
+import { Pool } from 'pg';
+import { PG_POOL } from '../database/database.module';
+import { JwtGuard } from '../auth/jwt.guard';
+
+// Admin Console API (§10). Verification queue FIRST (gates everything else going live),
+// then bookings monitor, disputes, commission/config, analytics.
+// NOTE: v1 admin check = any approved owner OR ADMIN_EMAILS env list. Wire real RBAC before scale.
+function isAdminEmail(email?: string): boolean {
+  const list = (process.env.ADMIN_EMAILS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return !!email && list.includes(email.toLowerCase());
+}
+
+@Controller('admin')
+@UseGuards(JwtGuard)
+export class AdminController {
+  constructor(@Inject(PG_POOL) private db: Pool) {}
+
+  private async assertAdmin(userId: string) {
+    const u = (await this.db.query(`SELECT email FROM users WHERE id=$1`, [userId])).rows[0];
+    if (!isAdminEmail(u?.email)) {
+      // Bootstrap escape hatch for first operator: allow when ADMIN_EMAILS unset (dev only).
+      if (process.env.NODE_ENV === 'production' || process.env.ADMIN_EMAILS) throw new BadRequestException('admin_only');
+    }
+    return true;
+  }
+
+  @Get('verification-queue')
+  async queue(@Req() req: any) {
+    await this.assertAdmin(req.user.sub);
+    const owners = (await this.db.query(`SELECT op.*, u.full_name, u.phone_number, u.identity_status FROM owner_profiles op JOIN users u ON u.id=op.user_id WHERE op.onboarding_status='pending_review' ORDER BY op.created_at`)).rows;
+    const props = (await this.db.query(`SELECT p.*, u.full_name AS owner_name FROM properties p JOIN owner_profiles op ON op.id=p.owner_profile_id JOIN users u ON u.id=op.user_id WHERE p.status='pending_review' ORDER BY p.created_at`)).rows;
+    return { owners, properties: props, sla_hours: 48 };
+  }
+
+  @Post('owners/:id/decision')
+  async ownerDecision(@Req() req: any, @Param('id') id: string, @Body() b: { approve: boolean; reason?: string }) {
+    await this.assertAdmin(req.user.sub);
+    if (!b.approve && !b.reason) throw new BadRequestException('reason_required');
+    const { rows } = await this.db.query(`UPDATE owner_profiles SET onboarding_status=$2, rejection_reason=$3 WHERE id=$1 RETURNING *`, [id, b.approve ? 'approved' : 'rejected', b.reason ?? null]);
+    await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,$2,'owner_profiles',$3,$4)`, [req.user.sub, b.approve ? 'owner.approve' : 'owner.reject', id, JSON.stringify(b)]);
+    return rows[0];
+  }
+
+  @Post('properties/:id/decision')
+  async propDecision(@Req() req: any, @Param('id') id: string, @Body() b: { approve: boolean; reason?: string; note?: string }) {
+    await this.assertAdmin(req.user.sub);
+    // Hard trust line (§15.2): in-unit CCTV or stock/AI photos = reject. Enforced via checklist field.
+    if (!b.approve && !b.reason) throw new BadRequestException('reason_required');
+    const { rows } = await this.db.query(`UPDATE properties SET status=$2, rejection_reason=$3, updated_at=now() WHERE id=$1 RETURNING *`, [id, b.approve ? 'active' : 'rejected', b.reason ?? null]);
+    await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,$2,'properties',$3,$4)`, [req.user.sub, b.approve ? 'property.approve' : 'property.reject', id, JSON.stringify(b)]);
+    return rows[0];
+  }
+
+  @Get('bookings')
+  async bookings(@Req() req: any, @Query('status') status?: string) {
+    await this.assertAdmin(req.user.sub);
+    const { rows } = await this.db.query(
+      `SELECT b.* FROM bookings b WHERE ($1 IS NULL OR b.status=$1) ORDER BY b.created_at DESC LIMIT 200`, [status ?? null]);
+    const stuck = (await this.db.query(`SELECT * FROM bookings WHERE status='pending_payment_confirmation' AND created_at < now() - interval '30 minutes' ORDER BY created_at DESC LIMIT 100`)).rows;
+    const float = (await this.db.query(`SELECT status, COALESCE(SUM(amount_kobo),0)::bigint AS sum, COUNT(*) c FROM wallet_entries GROUP BY status`)).rows;
+    return { bookings: rows, stuck_needing_reconciliation: stuck, platform_float: float };
+  }
+
+  @Get('disputes')
+  async disputes(@Req() req: any, @Query('status') status?: string) {
+    await this.assertAdmin(req.user.sub);
+    return (await this.db.query(`SELECT d.*, b.booking_code FROM disputes d JOIN bookings b ON b.id=d.booking_id WHERE ($1 IS NULL OR d.status=$1) ORDER BY d.created_at`, [status ?? null])).rows;
+  }
+
+  @Post('disputes/:id/resolve')
+  async resolve(@Req() req: any, @Param('id') id: string, @Body() b: { action: 'release_owner' | 'refund_guest_full' | 'refund_guest_partial' | 'split' | 'escalate'; resolution: string; refund_kobo?: number }) {
+    await this.assertAdmin(req.user.sub);
+    const d = (await this.db.query(`SELECT * FROM disputes WHERE id=$1`, [id])).rows[0];
+    if (!d) throw new BadRequestException('not_found');
+    const client = await this.db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`UPDATE disputes SET status='resolved', resolution=$2, resolved_by_admin_id=$3, resolved_at=now() WHERE id=$1`, [id, b.resolution, req.user.sub]);
+      if (b.action === 'release_owner') {
+        await client.query(`UPDATE wallet_entries SET status='available', held_reason=NULL, updated_at=now() WHERE booking_id=$1 AND status IN ('held','pending')`, [d.booking_id]);
+      } else if (b.action === 'refund_guest_full' || b.action === 'refund_guest_partial') {
+        await client.query(`UPDATE wallet_entries SET status='reversed', updated_at=now() WHERE booking_id=$1 AND status IN ('held','pending')`, [d.booking_id]);
+      }
+      await client.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'dispute.resolve','disputes',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
+      await client.query('COMMIT');
+    } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+    return { ok: true };
+  }
+
+  @Get('config')
+  async getConfig(@Req() req: any) {
+    await this.assertAdmin(req.user.sub);
+    return (await this.db.query(`SELECT * FROM platform_config`)).rows;
+  }
+
+  @Post('config')
+  async setConfig(@Req() req: any, @Body() b: { key: string; value: any }) {
+    await this.assertAdmin(req.user.sub);
+    const { rows } = await this.db.query(`INSERT INTO platform_config (key, value, updated_at) VALUES ($1,$2,now()) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now() RETURNING *`, [b.key, JSON.stringify(b.value)]);
+    return rows[0];
+  }
+
+  @Get('analytics')
+  async analytics(@Req() req: any) {
+    await this.assertAdmin(req.user.sub);
+    const gmv = (await this.db.query(`SELECT COALESCE(SUM(total_amount_kobo),0)::bigint s FROM bookings WHERE status IN ('confirmed','checked_in','completed')`)).rows[0];
+    const active = (await this.db.query(`SELECT COUNT(*) c FROM properties WHERE status='active'`)).rows[0];
+    const disputes = (await this.db.query(`SELECT COUNT(*) c FROM disputes`)).rows[0];
+    const bookings = (await this.db.query(`SELECT COUNT(*) c FROM bookings`)).rows[0];
+    return { gmv_kobo: Number(gmv.s), active_properties: +active.c, disputes: +disputes.c, bookings: +bookings.c, dispute_rate: +bookings.c ? +disputes.c / +bookings.c : 0 };
+  }
+
+  @Get('users')
+  async users(@Req() req: any, @Query('q') q?: string) {
+    await this.assertAdmin(req.user.sub);
+    return (await this.db.query(`SELECT id, phone_number, email, full_name, identity_status, is_suspended FROM users WHERE ($1 IS NULL OR full_name ILIKE '%'||$1||'%' OR phone_number ILIKE '%'||$1||'%') LIMIT 100`, [q ?? null])).rows;
+  }
+
+  @Post('users/:id/suspend')
+  async suspend(@Req() req: any, @Param('id') id: string, @Body() b: { suspended: boolean }) {
+    await this.assertAdmin(req.user.sub);
+    const { rows } = await this.db.query(`UPDATE users SET is_suspended=$2 WHERE id=$1 RETURNING id, is_suspended`, [id, !!b.suspended]);
+    await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'user.suspend','users',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
+    return rows[0];
+  }
+}

@@ -1,0 +1,11 @@
+name: shortlefy_ui
+description: Shortlefy shared Obsidian & Gold design system. Every screen consumes this; never inline styles.
+version: 1.0.0
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+  flutter: ">=3.22.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  google_fonts: ^6.2.1
+flutter:

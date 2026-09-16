@@ -1,0 +1,41 @@
+import { Body, Controller, Get, Inject, Param, Post, Req, UseGuards, ForbiddenException } from '@nestjs/common';
+import { Pool } from 'pg';
+import { PG_POOL } from '../database/database.module';
+import { JwtGuard } from '../auth/jwt.guard';
+
+// Messaging: guest<->owner (+support thread via booking-less conversation). Realtime via Socket.IO gateway below.
+@Controller('conversations')
+@UseGuards(JwtGuard)
+export class MessagingController {
+  constructor(@Inject(PG_POOL) private db: Pool) {}
+
+  @Post()
+  async open(@Req() req: any, @Body() b: { booking_id?: string; owner_profile_id: string }) {
+    const guestId = req.user.sub;
+    const { rows } = await this.db.query(
+      `INSERT INTO conversations (booking_id, guest_id, owner_profile_id) VALUES ($1,$2,$3) RETURNING *`,
+      [b.booking_id ?? null, guestId, b.owner_profile_id],
+    );
+    return rows[0];
+  }
+
+  @Get(':id/messages')
+  async list(@Req() req: any, @Param('id') id: string) {
+    const c = (await this.db.query(`SELECT * FROM conversations WHERE id=$1`, [id])).rows[0];
+    if (!c) return [];
+    const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [c.owner_profile_id])).rows[0];
+    if (c.guest_id !== req.user.sub && ownerUser?.user_id !== req.user.sub) throw new ForbiddenException('not_party');
+    return (await this.db.query(`SELECT * FROM messages WHERE conversation_id=$1 ORDER BY created_at`, [id])).rows;
+  }
+
+  @Post(':id/messages')
+  async send(@Req() req: any, @Param('id') id: string, @Body() b: { body?: string; attachment_url?: string }) {
+    const c = (await this.db.query(`SELECT * FROM conversations WHERE id=$1`, [id])).rows[0];
+    const ownerUser = c ? (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [c.owner_profile_id])).rows[0] : null;
+    if (!c || (c.guest_id !== req.user.sub && ownerUser?.user_id !== req.user.sub)) throw new ForbiddenException('not_party');
+    const { rows } = await this.db.query(`INSERT INTO messages (conversation_id, sender_id, body, attachment_url) VALUES ($1,$2,$3,$4) RETURNING *`, [id, req.user.sub, b.body ?? null, b.attachment_url ?? null]);
+    const other = c.guest_id === req.user.sub ? ownerUser.user_id : c.guest_id;
+    await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','new_message','New message',$2,'sent')`, [other, (b.body ?? '').slice(0, 120)]);
+    return rows[0];
+  }
+}

@@ -1,0 +1,67 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shortlefy_ui/shortlefy_ui.dart';
+import '../core/providers.dart';
+import 'checkout_screen.dart';
+
+// Property Detail (§7.3): full-bleed gallery, approx-radius map pre-booking,
+// grouped amenities (absent ones omitted, never greyed), transparent price
+// breakdown, mandatory agreement scroll + checkbox -> Reserve/Request CTA.
+class PropertyDetailScreen extends ConsumerStatefulWidget {
+  final String id;
+  const PropertyDetailScreen({super.key, required this.id});
+  @override ConsumerState<PropertyDetailScreen> createState() => _PState();
+}
+
+class _PState extends ConsumerState<PropertyDetailScreen> {
+  Map<String, dynamic>? p;
+  bool agreed = false;
+
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    final d = await api.get('/properties/${widget.id}');
+    setState(() => p = Map<String, dynamic>.from(d as Map));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (p == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final media = (p!['media'] as List? ?? []);
+    final amenities = (p!['amenities'] as List? ?? []);
+    return Scaffold(
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(expandedHeight: 280, pinned: true, flexibleSpace: FlexibleSpaceBar(background: media.isEmpty ? Container(color: ShortlefyColors.bone) : Image.network(media.first['url'], fit: BoxFit.cover))),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(p!['title'] ?? '', style: ShortlefyType.displayMedium(context)),
+                Text('${p!['neighborhood'] ?? ''}, ${p!['city'] ?? ''} · approx. location pre-booking'),
+                const VerifiedBadge(),
+                const SizedBox(height: 12),
+                Text('Amenities', style: ShortlefyType.titleSerif(context)),
+                Wrap(spacing: 8, children: [for (final a in amenities) Chip(label: Text(a['label'] ?? ''))]),
+                const SizedBox(height: 12),
+                Text('The Agreement', style: ShortlefyType.titleSerif(context)),
+                Text('Check-in ${p!['agreement']?['check_in_time'] ?? ''} · Check-out ${p!['agreement']?['check_out_time'] ?? ''}'),
+                CheckboxListTile(value: agreed, onChanged: (v) => setState(() => agreed = v ?? false), title: const Text('I have read and accept these terms')),
+              ]),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: ShortlefyButton(
+            label: (p!['booking_mode'] == 'instant' ? 'Reserve' : 'Request to Book'),
+            onPressed: agreed ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckoutScreen(property: p!))) : null,
+          ),
+        ),
+      ),
+    );
+  }
+}

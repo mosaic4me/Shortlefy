@@ -1,0 +1,33 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shortlefy_ui/shortlefy_ui.dart';
+import '../core/providers.dart';
+import '../core/api_client.dart';
+
+// Wallet (§8.7): pending vs available always visible; full ledger; withdraw flow
+// (amount -> verified bank -> PIN/biometric -> idempotent transfer, tracked).
+class WalletScreen extends ConsumerStatefulWidget {
+  const WalletScreen({super.key});
+  @override ConsumerState<WalletScreen> createState() => _WState();
+}
+class _WState extends ConsumerState<WalletScreen> {
+  Map<String, dynamic>? b;
+  List<dynamic> ledger = [];
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try { b = Map<String, dynamic>.from(await api.get('/wallet/balances') as Map); ledger = await api.get('/wallet/ledger') as List? ?? []; } catch (_) {}
+    setState(() {});
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Wallet')),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
+        Text('Pending ${formatKobo(b?['pending_kobo'] ?? 0)}', style: ShortlefyType.price(context)),
+        Text('Available ${formatKobo(b?['available_kobo'] ?? 0)}', style: ShortlefyType.price(context, color: ShortlefyColors.verifiedGreen)),
+        for (final e in ledger) ListTile(title: Text("${e['entry_type']} ${formatKobo((e['amount_kobo'] ?? 0) as int)}"), subtitle: Text(e['status'] ?? '')),
+      ]),
+    );
+  }
+}

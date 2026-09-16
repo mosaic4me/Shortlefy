@@ -1,0 +1,24 @@
+name: shortlefy
+description: Shortlefy guest + owner + admin web — single codebase, role-based routing.
+version: 1.0.0
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+  flutter: ">=3.22.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.5.1
+  http: ^1.2.1
+  drift: ^2.18.0
+  sqlite3_flutter_libs: ^0.5.18
+  socket_io_client: ^2.0.3
+  google_maps_flutter: ^2.6.1
+  shortlefy_ui:
+    path: ../packages/shortlefy_ui
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  drift_dev: ^2.18.0
+  build_runner: ^2.4.9
+flutter:
+  uses-material-design: true
