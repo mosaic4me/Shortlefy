@@ -61,7 +61,12 @@ export class AuthController {
       [dto.phone_number],
     );
     const ch = rows[0];
-    if (!ch || ch.code_hash !== hashOtp(dto.code)) throw new UnauthorizedException('invalid_otp');
+    // Abuse throttle: 5 bad attempts locks the challenge (fresh request needed).
+    if (ch && ch.attempt_count >= 5) throw new UnauthorizedException('otp_locked');
+    if (!ch || ch.code_hash !== hashOtp(dto.code)) {
+      if (ch) await this.db.query(`UPDATE otp_challenges SET attempt_count = attempt_count + 1 WHERE id=$1`, [ch.id]);
+      throw new UnauthorizedException('invalid_otp');
+    }
     await this.db.query(`UPDATE otp_challenges SET consumed_at=now() WHERE id=$1`, [ch.id]);
     const user = (await this.db.query(`SELECT id, phone_number, full_name FROM users WHERE phone_number=$1`, [dto.phone_number])).rows[0];
     if (!user) throw new UnauthorizedException('no_account');

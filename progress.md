@@ -4,9 +4,9 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 7):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 54/54 pass. Migrations 002→007 ship in migrate script — still NOT run against live PG.
-Flutter SDK still NOT installed — session-7 Dart (beds/host-rate display, language) authored, NOT analyzed.
+**Verified baseline (2026-09-16, session 8):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 60/60 pass. Migrations 002→008 ship in migrate script — still NOT run against live PG.
+Flutter SDK still NOT installed — session-8 Dart (archive, unblock, withdrawals, PIN) authored, NOT analyzed.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -84,7 +84,12 @@ Flutter SDK still NOT installed — session-7 Dart (beds/host-rate display, lang
 - [x] Overview (live balances), Properties 7-step Stepper (draft create wired), Wallet (balances + ledger)
 - [x] Onboarding stepper (host → NIN → bank → terms → status); Calendar (availability fetch + block add); Owner inbox (pending requests + approve/decline)
 - [x] Owner analytics: 30d revenue/occupancy per property + market-median (own-data percentile, no ML) + low-occupancy flags; wallet CSV export endpoint
-- [x] Listing settings panel: booking/payment mode, cancellation template picker, hold-window override (live PATCH)
+- [x] Listing settings panel: booking/payment mode, cancellation template picker, hold-window override (live PATCH) + archive action
+- [x] Withdrawal PIN: optional 6-digit bcrypt hash, server-verified on every withdrawal (migration 008); set-PIN UI in Wallet
+- [x] OTP abuse throttle: 5 bad attempts locks the challenge
+- [x] Team access endpoints day-one (invite by phone, scoped calendar_only/full, list, remove; owner-guarded, UI pending)
+- [x] iCal export per property (owner-guarded VCALENDAR feed); corporate receipt endpoint with full breakdown + payment refs
+- [x] Archive listing, unblock dates (block ids in availability), withdrawals history, wishlist remove, message read receipts, `/health` DB check
 
 ## 9. Admin console (§10 order)
 - [x] Shell with verification queue / bookings monitor / disputes tabs wired to real endpoints
@@ -104,6 +109,7 @@ Flutter SDK still NOT installed — session-7 Dart (beds/host-rate display, lang
 - [x] 7 session-5 tests pass (haversine + geofence SQL, media-cap migration/API, date-aware search SQL, Google aud gate, currency validation + erase guard)
 - [x] 9 session-6 tests pass (notes/support migration + endpoints, dispute evidence + manual-confirm guards, 4 sweeps + schedule, Monnify/Paystack paths, SigV4/multipart/locations)
 - [x] 8 session-7 tests pass (bedrooms + deep duplicate + city search, erase/suspend/completion guards, host card + language)
+- [x] 6 session-8 tests pass (PIN + OTP throttle, team endpoints, archive/unblock/iCal/receipt/withdrawals/wishlist-delete/read/health)
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

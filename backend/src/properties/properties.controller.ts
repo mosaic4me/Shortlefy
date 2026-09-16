@@ -224,6 +224,45 @@ export class PropertiesController {
     return rows[0];
   }
 
+  // Archive removes the listing from the owner's active set without deleting history.
+  @Post(':id/archive')
+  @UseGuards(JwtGuard)
+  async archive(@Req() req: any, @Param('id') id: string) {
+    await this.assertOwner(req.user.sub, id);
+    const { rows } = await this.db.query(`UPDATE properties SET status='archived', updated_at=now() WHERE id=$1 RETURNING *`, [id]);
+    return rows[0];
+  }
+
+  // Unblock a manual availability block (booked ranges auto-release; never manual).
+  @Post('blocks/:blockId/delete')
+  @UseGuards(JwtGuard)
+  async deleteBlock(@Req() req: any, @Param('blockId') blockId: string) {
+    const blk = (await this.db.query(
+      `SELECT ab.* FROM availability_blocks ab JOIN properties p ON p.id=ab.property_id
+       JOIN owner_profiles op ON op.id=p.owner_profile_id WHERE ab.id=$1 AND op.user_id=$2`, [blockId, req.user.sub])).rows[0];
+    if (!blk) throw new ForbiddenException('not_your_block');
+    await this.db.query(`DELETE FROM availability_blocks WHERE id=$1`, [blockId]);
+    return { ok: true };
+  }
+
+  // iCal export (v2 calendar-sync precursor): confirmed/checked-in bookings +
+  // manual blocks as VEVENTs, one feed per property (owner-guarded).
+  @Get(':id/calendar.ics')
+  @UseGuards(JwtGuard)
+  async ics(@Req() req: any, @Param('id') id: string) {
+    await this.assertOwner(req.user.sub, id);
+    const bookings = (await this.db.query(
+      `SELECT booking_code, check_in_date, check_out_date FROM bookings
+       WHERE property_id=$1 AND status IN ('confirmed','checked_in','completed')`, [id])).rows;
+    const blocks = (await this.db.query(`SELECT start_date, end_date, reason FROM availability_blocks WHERE property_id=$1`, [id])).rows;
+    const fmt = (d: any) => String(d).slice(0, 10).replace(/-/g, '');
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Shortlefy//Bookings//EN'];
+    for (const b of bookings) lines.push('BEGIN:VEVENT', `UID:${b.booking_code}@shortlefy`, `DTSTART;VALUE=DATE:${fmt(b.check_in_date)}`, `DTEND;VALUE=DATE:${fmt(b.check_out_date)}`, 'SUMMARY:Shortlefy booking (busy)', 'END:VEVENT');
+    for (const b of blocks) lines.push('BEGIN:VEVENT', `UID:block-${fmt(b.start_date)}-${fmt(b.end_date)}@shortlefy`, `DTSTART;VALUE=DATE:${fmt(b.start_date)}`, `DTEND;VALUE=DATE:${fmt(b.end_date)}`, `SUMMARY:Blocked (${b.reason})`, 'END:VEVENT');
+    lines.push('END:VCALENDAR');
+    return lines.join('\r\n');
+  }
+
   @Post(':id/duplicate')
   @UseGuards(JwtGuard)
   async duplicate(@Req() req: any, @Param('id') id: string) {
@@ -251,8 +290,8 @@ export class PropertiesController {
     const booked = (await this.db.query(
       `SELECT check_in_date::text AS s, check_out_date::text AS e FROM bookings WHERE property_id=$1 AND status IN ('confirmed','checked_in','pending_payment_confirmation','reserved_unpaid') AND daterange(check_in_date, check_out_date, '[)') && daterange($2::date, $3::date, '[)')`,
       [id, from, to])).rows;
-    const blocks = (await this.db.query(`SELECT start_date::text s, end_date::text e FROM availability_blocks WHERE property_id=$1 AND daterange(start_date, end_date, '[]') && daterange($2::date, $3::date, '[)')`, [id, from, to])).rows;
-    return { blocked: [...booked, ...blocks] };
+    const blocks = (await this.db.query(`SELECT id, start_date::text s, end_date::text e, 'block' AS kind FROM availability_blocks WHERE property_id=$1 AND daterange(start_date, end_date, '[]') && daterange($2::date, $3::date, '[)')`, [id, from, to])).rows;
+    return { blocked: [...booked.map((b: any) => ({ ...b, kind: 'booking' })), ...blocks] };
   }
 
   @Post(':id/blocks')

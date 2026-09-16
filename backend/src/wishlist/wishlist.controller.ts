@@ -33,4 +33,12 @@ export class WishlistController {
     await this.db.query(`INSERT INTO wishlist_items (board_id, property_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [id, b.property_id]);
     return { ok: true };
   }
+
+  @Post('boards/:id/remove')
+  async removeItem(@Req() req: any, @Param('id') id: string, @Body() b: { property_id: string }) {
+    const own = (await this.db.query(`SELECT id FROM wishlist_boards WHERE id=$1 AND guest_id=$2`, [id, req.user.sub])).rows[0];
+    if (!own) return { error: 'not_your_board' };
+    await this.db.query(`DELETE FROM wishlist_items WHERE board_id=$1 AND property_id=$2`, [id, b.property_id]);
+    return { ok: true };
+  }
 }

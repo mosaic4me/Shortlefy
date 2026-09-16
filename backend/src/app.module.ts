@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from './database/database.module';
+import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
 import { IdentityModule } from './identity/identity.module';
 import { OwnersModule } from './owners/owners.module';
@@ -18,6 +19,6 @@ import { AccountModule } from './account/account.module';
 import { AdminModule } from './admin/admin.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, IdentityModule, OwnersModule, PropertiesModule, BookingsModule, PaymentsModule, WalletModule, JobsModule, MessagingModule, NotificationsModule, ReviewsModule, DisputesModule, WishlistModule, CollectionsModule, AccountModule, AdminModule],
+  controllers: [AppController],  imports: [DatabaseModule, AuthModule, IdentityModule, OwnersModule, PropertiesModule, BookingsModule, PaymentsModule, WalletModule, JobsModule, MessagingModule, NotificationsModule, ReviewsModule, DisputesModule, WishlistModule, CollectionsModule, AccountModule, AdminModule],
 })
 export class AppModule {}

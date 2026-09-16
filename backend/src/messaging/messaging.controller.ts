@@ -68,4 +68,19 @@ export class MessagingController {
     if (other) await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','new_message','New message',$2,'sent')`, [other, (b.body ?? '').slice(0, 120)]);
     return rows[0];
   }
+
+  // Read receipts: mark all others' messages in the thread as read.
+  @Post(':id/read')
+  async markRead(@Req() req: any, @Param('id') id: string) {
+    const c = (await this.db.query(`SELECT * FROM conversations WHERE id=$1`, [id])).rows[0];
+    if (!c) throw new ForbiddenException('not_party');
+    if (c.owner_profile_id === null) {
+      if (c.guest_id !== req.user.sub) throw new ForbiddenException('not_party');
+    } else {
+      const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [c.owner_profile_id])).rows[0];
+      if (c.guest_id !== req.user.sub && ownerUser?.user_id !== req.user.sub) throw new ForbiddenException('not_party');
+    }
+    await this.db.query(`UPDATE messages SET read_at=now() WHERE conversation_id=$1 AND sender_id<>$2 AND read_at IS NULL`, [id, req.user.sub]);
+    return { ok: true };
+  }
 }

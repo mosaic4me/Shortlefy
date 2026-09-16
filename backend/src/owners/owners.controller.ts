@@ -1,4 +1,4 @@
-import { Body, Controller, Inject, Post, Req, UseGuards, BadRequestException } from '@nestjs/common';
+import { Body, Controller, Inject, Post, Req, UseGuards, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module';
 import { JwtGuard } from '../auth/jwt.guard';
@@ -78,6 +78,45 @@ export class OwnersController {
       `SELECT * FROM verification_notes WHERE (target_type='owner' AND target_id=$1) OR (target_type='property' AND target_id = ANY($2::uuid[])) ORDER BY created_at DESC`,
       [owner.id, ids]);
     return rows;
+  }
+
+  // Team access (v1.5 roadmap, endpoints day-one): invite by phone, scoped
+  // calendar_only/full, list, remove. Owner-only; UI follows.
+  @Post('team/invite')
+  async invite(@Req() req: any, @Body() b: { property_id: string; phone_number: string; permission_scope?: 'calendar_only' | 'full' }) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) throw new BadRequestException('not_an_owner');
+    const prop = (await this.db.query(`SELECT id FROM properties WHERE id=$1 AND owner_profile_id=$2`, [b.property_id, owner.id])).rows[0];
+    if (!prop) throw new ForbiddenException('not_your_property');
+    const user = (await this.db.query(`SELECT id FROM users WHERE phone_number=$1`, [b.phone_number])).rows[0];
+    if (!user) throw new BadRequestException('user_not_found');
+    const scope = b.permission_scope === 'full' ? 'full' : 'calendar_only';
+    const { rows } = await this.db.query(
+      `INSERT INTO property_managers (property_id, user_id, permission_scope) VALUES ($1,$2,$3)
+       ON CONFLICT (property_id, user_id) DO UPDATE SET permission_scope=EXCLUDED.permission_scope RETURNING *`,
+      [b.property_id, user.id, scope]);
+    return rows[0];
+  }
+
+  @Post('team/list')
+  async teamList(@Req() req: any, @Body() b: { property_id: string }) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) throw new BadRequestException('not_an_owner');
+    return (await this.db.query(
+      `SELECT pm.*, u.full_name, u.phone_number FROM property_managers pm JOIN users u ON u.id=pm.user_id
+       WHERE pm.property_id=$1 AND EXISTS (SELECT 1 FROM properties p WHERE p.id=$1 AND p.owner_profile_id=$2)`,
+      [b.property_id, owner.id])).rows;
+  }
+
+  @Post('team/remove')
+  async teamRemove(@Req() req: any, @Body() b: { property_id: string; user_id: string }) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) throw new BadRequestException('not_an_owner');
+    await this.db.query(
+      `DELETE FROM property_managers WHERE property_id=$1 AND user_id=$2
+       AND EXISTS (SELECT 1 FROM properties p WHERE p.id=$1 AND p.owner_profile_id=$3)`,
+      [b.property_id, b.user_id, owner.id]);
+    return { ok: true };
   }
 
   // Owner analytics/ops suite (§8.5): per-property + portfolio revenue, occupancy

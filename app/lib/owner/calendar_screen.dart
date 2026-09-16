@@ -30,7 +30,13 @@ class _CState extends ConsumerState<CalendarScreen> {
         TextField(controller: propCtl, decoration: const InputDecoration(labelText: 'Property ID')),
         Row(children: [Expanded(child: TextField(controller: fromCtl, decoration: const InputDecoration(labelText: 'From'))), Expanded(child: TextField(controller: toCtl, decoration: const InputDecoration(labelText: 'To')))]),
         Row(children: [ElevatedButton(onPressed: _load, child: const Text('Load')), const SizedBox(width: 8), ElevatedButton(onPressed: _block, child: const Text('Block dates'))]),
-        for (final b in blocked) Text('${b['s']} → ${b['e']}'),
+        for (final b in blocked)
+          ListTile(title: Text('${b['s']} → ${b['e']} (${b['kind'] ?? ''})'),
+            trailing: (b['kind'] == 'block' && b['id'] != null) ? IconButton(icon: const Icon(Icons.delete), onPressed: () async {
+              final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+              await api.post('/properties/blocks/${b['id']}/delete', {});
+              _load();
+            }) : null),
       ])));
   }
 }

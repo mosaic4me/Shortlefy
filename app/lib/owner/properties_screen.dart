@@ -104,6 +104,12 @@ class _PState extends ConsumerState<PropertiesScreen> {
         ]),
         TextField(controller: holdCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hold window minutes (30–1440)')),
         ShortlefyButton(label: 'Save settings', onPressed: _saveSettings),
+        const SizedBox(height: 8),
+        ShortlefyButton(label: 'Archive listing', onPressed: () async {
+          final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+          await api.post('/properties/${propCtl.text}/archive', {});
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Archived (history kept).')));
+        }, primary: false, destructive: true),
         const Divider(),
         const Text('Step 1 — Basics (creates a draft)'),
         FutureBuilder(future: _locations(), builder: (ctx, snap) => DropdownButton<String>(value: locId, hint: const Text('Neighborhood'),

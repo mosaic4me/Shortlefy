@@ -30,6 +30,17 @@ export class AccountController {
     return (await this.db.query(`SELECT id, phone_number, email, full_name, display_currency, display_language, identity_status FROM users WHERE id=$1`, [req.user.sub])).rows[0];
   }
 
+  // Optional withdrawal PIN (§8.7 PIN/biometric confirmation): 6-digit, bcrypt-hashed.
+  // Once set, every withdrawal must present it. Biometric gate lives client-side.
+  @Post('withdrawal-pin')
+  async setPin(@Req() req: any, @Body() b: { pin: string }) {
+    if (!/^[0-9]{6}$/.test(b.pin ?? '')) throw new BadRequestException('pin_6_digits');
+    const bcrypt = require('bcryptjs');
+    const hash = await bcrypt.hash(b.pin, 10);
+    await this.db.query(`UPDATE users SET withdrawal_pin_hash=$2 WHERE id=$1`, [req.user.sub, hash]);
+    return { ok: true };
+  }
+
   @Patch('preferences')
   async preferences(@Req() req: any, @Body() b: { display_currency?: string; display_language?: string }) {
     if (b.display_currency !== undefined && !/^[A-Z]{3}$/.test(b.display_currency)) throw new BadRequestException('bad_currency');

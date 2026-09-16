@@ -181,9 +181,25 @@ export class BookingsController {
     return { status: isGuest ? 'cancelled_by_guest' : 'cancelled_by_owner', refund_basis_points: bps, refund_due_kobo: refundDue, provider_refund: 'requires_live_provider_key' };
   }
 
+  // Corporate-friendly receipt (Tobi persona, §5): full price breakdown + payment
+  // references for a guest's own booking. Server-computed from stored snapshots.
+  @Get(':id/receipt')
+  async receipt(@Req() req: any, @Param('id') id: string) {
+    const bk = (await this.db.query(
+      `SELECT b.*, p.title AS property_title, l.city, l.state FROM bookings b
+       JOIN properties p ON p.id=b.property_id JOIN locations l ON l.id=p.location_id WHERE b.id=$1`, [id])).rows[0];
+    if (!bk || bk.guest_id !== req.user.sub) throw new ForbiddenException('not_your_booking');
+    const payments = (await this.db.query(`SELECT provider, provider_reference, transaction_type, amount_kobo, status, created_at FROM payment_transactions WHERE booking_id=$1 ORDER BY created_at`, [id])).rows;
+    return {
+      booking_code: bk.booking_code, property: bk.property_title, city: bk.city,
+      check_in: bk.check_in_date, check_out: bk.check_out_date, nights: bk.nights, guests: bk.guest_count,
+      nightly_rate_kobo: bk.nightly_rate_kobo, cleaning_fee_kobo: bk.cleaning_fee_kobo, service_fee_kobo: bk.service_fee_kobo,
+      total_amount_kobo: bk.total_amount_kobo, status: bk.status, payments,
+    };
+  }
+
   @Get('mine/upcoming')
-  async mine(@Req() req: any) {
-    const { rows } = await this.db.query(`SELECT * FROM bookings WHERE guest_id=$1 ORDER BY check_in_date`, [req.user.sub]);
+  async mine(@Req() req: any) {    const { rows } = await this.db.query(`SELECT * FROM bookings WHERE guest_id=$1 ORDER BY check_in_date`, [req.user.sub]);
     return rows;
   }
 

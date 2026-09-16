@@ -29,9 +29,17 @@ export class WalletController {
     return { pending_kobo: get('pending'), available_kobo: get('available'), held_kobo: get('held') };
   }
 
-  @Get('ledger')
-  async ledger(@Req() req: any) {
+  // Withdrawal history (status tracked pending → success/failed, §8.7).
+  @Get('withdrawals')
+  async withdrawals(@Req() req: any) {
     const o = await this.ownerOf(req.user.sub);
+    return (await this.db.query(
+      `SELECT w.*, b.bank_name, b.account_number FROM withdrawals w JOIN owner_bank_accounts b ON b.id=w.bank_account_id
+       WHERE w.owner_profile_id=$1 ORDER BY w.created_at DESC LIMIT 100`, [o.id])).rows;
+  }
+
+  @Get('ledger')
+  async ledger(@Req() req: any) {    const o = await this.ownerOf(req.user.sub);
     const { rows } = await this.db.query(`SELECT * FROM wallet_entries WHERE owner_profile_id=$1 ORDER BY created_at DESC LIMIT 200`, [o.id]);
     return rows;
   }
@@ -49,9 +57,16 @@ export class WalletController {
   }
 
   @Post('withdraw')
-  async withdraw(@Req() req: any, @Body() b: { amount_kobo: number; bank_account_id: string; provider?: 'paystack' | 'monnify'; idempotency_key?: string }) {
+  async withdraw(@Req() req: any, @Body() b: { amount_kobo: number; bank_account_id: string; provider?: 'paystack' | 'monnify'; idempotency_key?: string; pin?: string }) {
     const o = await this.ownerOf(req.user.sub);
     if (!Number.isInteger(b.amount_kobo) || b.amount_kobo <= 0) throw new BadRequestException('invalid_amount');
+    // Server-side PIN check when the owner set one (bcrypt compare, never plaintext).
+    const me = (await this.db.query(`SELECT withdrawal_pin_hash FROM users WHERE id=$1`, [req.user.sub])).rows[0];
+    if (me?.withdrawal_pin_hash) {
+      if (!b.pin) throw new BadRequestException('pin_required');
+      const bcrypt = require('bcryptjs');
+      if (!(await bcrypt.compare(b.pin, me.withdrawal_pin_hash))) throw new BadRequestException('pin_invalid');
+    }
     const bank = (await this.db.query(`SELECT * FROM owner_bank_accounts WHERE id=$1 AND owner_profile_id=$2`, [b.bank_account_id, o.id])).rows[0];
     if (!bank || !bank.is_verified) throw new BadRequestException('bank_not_verified');
     const key = b.idempotency_key ?? randomUUID();
