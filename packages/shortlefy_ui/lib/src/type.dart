@@ -12,7 +12,7 @@ class ShortlefyType {
       GoogleFonts.fraunces(fontSize: size, fontWeight: FontWeight.w600, color: Theme.of(c).colorScheme.onSurface);
   static TextStyle body(BuildContext c) => GoogleFonts.inter(fontSize: 14, height: 1.5, color: Theme.of(c).colorScheme.onSurface);
   static TextStyle caption(BuildContext c) =>
-      GoogleFonts.inter(fontSize: 12, color: Theme.of(c).colorScheme.onSurface.withOpacity(0.65));
+      GoogleFonts.inter(fontSize: 12, color: Theme.of(c).colorScheme.onSurface.withValues(alpha: 0.65));
   static TextStyle price(BuildContext c, {double size = 16, Color? color}) => GoogleFonts.inter(
       fontSize: size, fontWeight: FontWeight.w700, color: color, fontFeatures: const [FontFeature.tabularFigures()]);
 }

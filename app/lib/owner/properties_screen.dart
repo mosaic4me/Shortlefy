@@ -193,7 +193,8 @@ class _PState extends ConsumerState<PropertiesScreen> {
               PopupMenuItem(value: 'delete', child: Text('Delete draft')),
             ])),
         const Divider(),
-        Stepper(currentStep: step, onStepTapped: (v) => setState(() => step = v), shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), steps: const [
+        // Fixed height: Stepper needs bounded height inside the ListView.
+        SizedBox(height: 640, child: Stepper(currentStep: step, onStepTapped: (v) => setState(() => step = v), physics: const NeverScrollableScrollPhysics(), steps: const [
           Step(title: Text('Basics'), content: Text('Type, title, description, address + map pin, neighborhood.')),
           Step(title: Text('Structure'), content: Text('Bedrooms, bathrooms, beds per room, max guests.')),
           Step(title: Text('Amenities'), content: Text('Full §7.6 taxonomy multi-select.')),
@@ -201,7 +202,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
           Step(title: Text('Pricing'), content: Text('Nightly, weekend override, cleaning fee, min/max nights, full vs deposit, instant vs request.')),
           Step(title: Text('Agreement'), content: Text('Check-in/out, house rules, utilities, damage deposit, cancellation template, custom clauses.')),
           Step(title: Text('Review'), content: Text('Guest-exact preview, then submit for verification.')),
-        ]),
+        ])),
         const Divider(),
         const Text('Listing settings (saved live via PATCH)'),
         TextField(controller: propCtl, decoration: const InputDecoration(labelText: 'Property ID')),

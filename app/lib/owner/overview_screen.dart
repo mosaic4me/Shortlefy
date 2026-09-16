@@ -50,7 +50,7 @@ class _OState extends ConsumerState<OverviewScreen> {
         const SizedBox(height: 8),
         const Text('Pending stays (reserved + confirmed, by check-in)'),
         Builder(builder: (_) {
-          final today = DateTime.now().toIso8601String().slice(0, 10);
+          final today = DateTime.now().toIso8601String().substring(0, 10);
           final tin = pendingStays.where((s) => '${s['check_in_date']}'.startsWith(today)).toList();
           final tout = pendingStays.where((s) => '${s['check_out_date']}'.startsWith(today)).toList();
           return Text("Today: ${tin.length} check-ins · ${tout.length} check-outs");

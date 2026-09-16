@@ -20,9 +20,9 @@ class GlassPanel extends StatelessWidget {
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: ShortlefyColors.ivory.withOpacity(0.82),
+            color: ShortlefyColors.ivory.withValues(alpha: 0.82),
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: Colors.white.withOpacity(0.6), width: 1),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 1),
           ),
           child: child,
         ),
