@@ -27,13 +27,16 @@ export class AccountController {
   // Display currency is cosmetic only; all charges are NGN (§7.1).
   @Get('me')
   async me(@Req() req: any) {
-    return (await this.db.query(`SELECT id, phone_number, email, full_name, display_currency, identity_status FROM users WHERE id=$1`, [req.user.sub])).rows[0];
+    return (await this.db.query(`SELECT id, phone_number, email, full_name, display_currency, display_language, identity_status FROM users WHERE id=$1`, [req.user.sub])).rows[0];
   }
 
   @Patch('preferences')
-  async preferences(@Req() req: any, @Body() b: { display_currency?: string }) {
+  async preferences(@Req() req: any, @Body() b: { display_currency?: string; display_language?: string }) {
     if (b.display_currency !== undefined && !/^[A-Z]{3}$/.test(b.display_currency)) throw new BadRequestException('bad_currency');
-    const { rows } = await this.db.query(`UPDATE users SET display_currency=COALESCE($2, display_currency), updated_at=now() WHERE id=$1 RETURNING id, display_currency`, [req.user.sub, b.display_currency ?? null]);
+    if (b.display_language !== undefined && !/^[a-z]{2}$/.test(b.display_language)) throw new BadRequestException('bad_language');
+    const { rows } = await this.db.query(
+      `UPDATE users SET display_currency=COALESCE($2, display_currency), display_language=COALESCE($3, display_language), updated_at=now() WHERE id=$1 RETURNING id, display_currency, display_language`,
+      [req.user.sub, b.display_currency ?? null, b.display_language ?? null]);
     return rows[0];
   }
 }

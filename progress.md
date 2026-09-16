@@ -4,11 +4,9 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 6):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 46/46 pass (25 money/contract + 5 controller-flow + 7 session-5 + 9 session-6).
-Migrations 002→006 ship in migrate script — still NOT run against live PG. Flutter SDK still
-NOT installed — session-6 Dart (auth, stay-details, pending stays, dispute detail, notes,
-wizard forms) authored, NOT analyzed.
+**Verified baseline (2026-09-16, session 7):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 54/54 pass. Migrations 002→007 ship in migrate script — still NOT run against live PG.
+Flutter SDK still NOT installed — session-7 Dart (beds/host-rate display, language) authored, NOT analyzed.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -25,7 +23,10 @@ wizard forms) authored, NOT analyzed.
 - [x] `IdentityVerificationProvider` interface + Youverify concrete (stub without key)
 - [x] Owner onboarding FSM: become-host → bank add (Paystack resolve when key) → host terms → `pending_review`
 - [ ] First-payment identity gate is enforced at pay-init; admin manual KYC override endpoint (missing)
-- [x] NDPA consent capture at signup (`ndpa_consent_at`, migration 004); deletion-request endpoint + profile UI + admin handle with ID purge + audit log + final `erase` (post-window, handled-only)
+- [x] NDPA consent capture at signup (`ndpa_consent_at`, migration 004); deletion-request endpoint + profile UI + admin handle with ID purge + audit log + final `erase` (post-window, handled-only, **blocked with live bookings/wallet money**)
+- [x] Suspending a user pauses their live listings (no new bookings land)
+- [x] Completion sweep: checked-in past checkout → `completed`
+- [x] Language preference (en/ha/yo/ig) formatted in profile; v1 English-first content
 - [x] Google social sign-in endpoint (server-verified tokeninfo + aud gate, `GOOGLE_CLIENT_ID` live gate; Flutter button pending OAuth client config)
 - [ ] Apple sign-in (needs Apple Services ID + key)
 - [ ] Full-row delete after compliance window (retention policy documented; purge step done)
@@ -36,7 +37,9 @@ wizard forms) authored, NOT analyzed.
 - [x] Submit gate (≥8 photos + agreement), pause, duplicate
 - [x] Availability endpoint (bookings + blocks), manual blocks
 - [x] Amenity (§7.6) + locations + platform_config + curated_collections seeds (files; not run live)
-- [ ] Advance-notice + min/max-nights enforced in SEARCH (only enforced at booking create)
+- [x] Room composition: `property_bedrooms` (migration 007), wholesale set endpoint, deep-copied on duplicate, shown in Detail sleeping breakdown
+- [x] Duplicate is a true deep copy (amenities, media order/cover, bedrooms, active agreement)
+- [x] Search filters city/neighborhood text + host card endpoint (verified + computed response rate) shown on Detail
 - [x] Media upload pipeline: multipart endpoint → SigV4 PUT to MinIO/S3 (no SDK) → media row + compress job; 60s video cap at API + DB (migration 005); wizard basics/agreement/submit forms + locations directory in UI (gallery-pick path authored-UNVERIFIED, server caps enforced)
 - [x] Auth screens in app (phone+OTP with NDPA consent, email login); browsing stays open pre-login, Profile gates to auth when logged out
 - [x] Trips stay-details (confirmed-detail address + rules reveal); Overview pending-stays; admin dispute evidence dialog + reconcile action + verification notes UI + support for owner notes view
@@ -100,6 +103,7 @@ wizard forms) authored, NOT analyzed.
 - [x] 5 controller-flow tests pass with stub Pool (approve/decline guards, cancel refund math, pay-init approval gate blocks provider init)
 - [x] 7 session-5 tests pass (haversine + geofence SQL, media-cap migration/API, date-aware search SQL, Google aud gate, currency validation + erase guard)
 - [x] 9 session-6 tests pass (notes/support migration + endpoints, dispute evidence + manual-confirm guards, 4 sweeps + schedule, Monnify/Paystack paths, SigV4/multipart/locations)
+- [x] 8 session-7 tests pass (bedrooms + deep duplicate + city search, erase/suspend/completion guards, host card + language)
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

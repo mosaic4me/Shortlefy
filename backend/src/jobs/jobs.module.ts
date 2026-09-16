@@ -25,7 +25,7 @@ export class JobsModule implements OnModuleInit {
           await this.jobs.sweepBalanceReminders();
           await this.jobs.sweepReviewNudges();
         }
-        if (name === 'noshow-sweep') await this.jobs.raiseNoShowDisputes();
+        if (name === 'noshow-sweep') { await this.jobs.sweepCompletions(); await this.jobs.raiseNoShowDisputes(); }
       }, { connection: conn });
     }
     // Media compression worker (rate-limited: concurrency 2, CPU-light per §11.3).

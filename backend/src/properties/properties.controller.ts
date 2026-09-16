@@ -21,6 +21,8 @@ export class PropertiesController {
     if (q.max_price_kobo) { params.push(+q.max_price_kobo); where += ` AND p.base_nightly_rate_kobo<=$${params.length}`; }
     if (q.guests) { params.push(+q.guests); where += ` AND p.max_guests>=$${params.length}`; }
     if (q.instant_only === 'true') where += ` AND p.booking_mode='instant'`;
+    if (q.city) { params.push(`%${q.city}%`); where += ` AND l.city ILIKE $${params.length}`; }
+    if (q.neighborhood) { params.push(`%${q.neighborhood}%`); where += ` AND l.neighborhood ILIKE $${params.length}`; }
     // Date-aware search: enforce min/max nights + advance notice, and exclude
     // properties with overlapping blocking bookings or owner blocks (§8.4: calendar
     // is derived live from bookings, never manually toggled for booked dates).
@@ -62,8 +64,39 @@ export class PropertiesController {
     const amenities = (await this.db.query(`SELECT a.* FROM property_amenities pa JOIN amenities a ON a.id=pa.amenity_id WHERE pa.property_id=$1`, [id])).rows;
     const agreement = (await this.db.query(`SELECT * FROM property_agreements WHERE property_id=$1 AND is_active=true ORDER BY version DESC LIMIT 1`, [id])).rows[0] ?? null;
     const safe: any = { ...p, media, amenities, agreement };
+    safe.bedrooms = (await this.db.query(`SELECT room_label, bed_type, ensuite FROM property_bedrooms WHERE property_id=$1 ORDER BY room_label`, [id])).rows;
     if (forBooking !== 'confirmed') { delete safe.address_line; delete safe.geo_point; }
     return safe;
+  }
+
+  // Room composition (§7.6 structured fields): replace the bedroom set wholesale.
+  @Post(':id/bedrooms')
+  @UseGuards(JwtGuard)
+  async setBedrooms(@Req() req: any, @Param('id') id: string, @Body() b: { rooms: { room_label: string; bed_type: string; ensuite?: boolean }[] }) {
+    await this.assertOwner(req.user.sub, id);
+    if (!Array.isArray(b.rooms) || !b.rooms.length) throw new BadRequestException('rooms_required');
+    await this.db.query(`DELETE FROM property_bedrooms WHERE property_id=$1`, [id]);
+    for (const r of b.rooms) {
+      if (!r.room_label || !r.bed_type) throw new BadRequestException('room_fields_required');
+      await this.db.query(`INSERT INTO property_bedrooms (property_id, room_label, bed_type, ensuite) VALUES ($1,$2,$3,$4)`, [id, r.room_label, r.bed_type, !!r.ensuite]);
+    }
+    return { ok: true, count: b.rooms.length };
+  }
+
+  // Host card (§7.3): name + verified badge + response rate (owner replies in threads).
+  @Get(':id/host')
+  async hostCard(@Param('id') id: string) {
+    const p = (await this.db.query(
+      `SELECT u.full_name, u.identity_status, op.onboarding_status, op.id AS owner_profile_id, op.user_id AS owner_user_id
+       FROM properties pr JOIN owner_profiles op ON op.id=pr.owner_profile_id JOIN users u ON u.id=op.user_id WHERE pr.id=$1`, [id])).rows[0];
+    if (!p) throw new BadRequestException('not_found');
+    const total = (await this.db.query(
+      `SELECT COUNT(*) c FROM conversations c JOIN properties pr ON pr.owner_profile_id=c.owner_profile_id WHERE pr.id=$1`, [id])).rows[0];
+    const replied = (await this.db.query(
+      `SELECT COUNT(DISTINCT c.id) c FROM conversations c JOIN properties pr ON pr.owner_profile_id=c.owner_profile_id
+       JOIN messages m ON m.conversation_id=c.id AND m.sender_id=$2 WHERE pr.id=$1`, [id, p.owner_user_id])).rows[0];
+    const t = +total.c;
+    return { host_name: p.full_name, verified: p.identity_status === 'verified' && p.onboarding_status === 'approved', response_rate: t ? +replied.c / t : null };
   }
 
   private async assertOwner(userId: string, propertyId: string) {
@@ -199,6 +232,15 @@ export class PropertiesController {
       `INSERT INTO properties (owner_profile_id, location_id, property_type, title, description, address_line, geo_point, bedroom_count, bathroom_count, max_guests, base_nightly_rate_kobo, status)
        SELECT $2, location_id, property_type, title || ' (copy)', description, address_line, geo_point, bedroom_count, bathroom_count, max_guests, base_nightly_rate_kobo, 'draft'
        FROM properties WHERE id=$1 RETURNING *`, [id, owner.id]);
+    const nid = rows[0].id;
+    // Deep copy: amenities, media order/cover, bedroom composition, active agreement.
+    await this.db.query(`INSERT INTO property_amenities (property_id, amenity_id) SELECT $2, amenity_id FROM property_amenities WHERE property_id=$1`, [id, nid]);
+    await this.db.query(`INSERT INTO property_media (property_id, media_type, url, display_order, is_cover) SELECT $2, media_type, url, display_order, is_cover FROM property_media WHERE property_id=$1`, [id, nid]);
+    await this.db.query(`INSERT INTO property_bedrooms (property_id, room_label, bed_type, ensuite) SELECT $2, room_label, bed_type, ensuite FROM property_bedrooms WHERE property_id=$1`, [id, nid]);
+    await this.db.query(
+      `INSERT INTO property_agreements (property_id, version, check_in_time, check_out_time, house_rules, utility_terms, damage_deposit_kobo, custom_clauses)
+       SELECT $2, version, check_in_time, check_out_time, house_rules, utility_terms, damage_deposit_kobo, custom_clauses
+       FROM property_agreements WHERE property_id=$1 AND is_active=true`, [id, nid]);
     void prop;
     return rows[0];
   }

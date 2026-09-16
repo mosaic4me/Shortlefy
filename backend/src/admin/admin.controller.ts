@@ -142,6 +142,11 @@ export class AdminController {
   async suspend(@Req() req: any, @Param('id') id: string, @Body() b: { suspended: boolean }) {
     await this.assertAdmin(req.user.sub);
     const { rows } = await this.db.query(`UPDATE users SET is_suspended=$2 WHERE id=$1 RETURNING id, is_suspended`, [id, !!b.suspended]);
+    // Suspending an owner also pauses their live listings so no new bookings land (§2.2).
+    if (b.suspended) {
+      await this.db.query(
+        `UPDATE properties SET status='paused', updated_at=now() WHERE owner_profile_id IN (SELECT id FROM owner_profiles WHERE user_id=$1) AND status='active'`, [id]);
+    }
     await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'user.suspend','users',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
     return rows[0];
   }
@@ -181,6 +186,14 @@ export class AdminController {
     await this.assertAdmin(req.user.sub);
     const d = (await this.db.query(`SELECT * FROM deletion_requests WHERE id=$1`, [id])).rows[0];
     if (!d || d.status !== 'handled') throw new BadRequestException('handle_first');
+    // Money safety: never erase an account with live bookings or wallet money.
+    // Guest side: any non-terminal booking. Owner side: pending/available/held entries.
+    const liveBooking = (await this.db.query(
+      `SELECT 1 FROM bookings WHERE guest_id=$1 AND status IN ('reserved_unpaid','pending_payment_confirmation','confirmed','checked_in','disputed') LIMIT 1`, [d.user_id])).rows[0];
+    const liveMoney = (await this.db.query(
+      `SELECT 1 FROM wallet_entries we JOIN owner_profiles op ON op.id=we.owner_profile_id
+       WHERE op.user_id=$1 AND we.status IN ('pending','available','held') LIMIT 1`, [d.user_id])).rows[0];
+    if (liveBooking || liveMoney) throw new BadRequestException('erase_blocked_active_money');
     await this.db.query(`DELETE FROM users WHERE id=$1`, [d.user_id]);
     await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'ndpa.erase','deletion_requests',$2,'{}')`, [req.user.sub, id]);
     return { ok: true };

@@ -14,14 +14,15 @@ class _PState extends ConsumerState<ProfileScreen> {
   String kycType = 'nin';
   String kycMsg = '';
   String currency = 'NGN';
+  String language = 'en';
   @override
   void initState() {
     super.initState();
     Future.microtask(() async {
       final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-      try {
+        try {
         final me = await api.get('/account/me');
-        if (mounted) setState(() => currency = me['display_currency'] ?? 'NGN');
+        if (mounted) setState(() { currency = me['display_currency'] ?? 'NGN'; language = me['display_language'] ?? 'en'; });
       } catch (_) {}
     });
   }
@@ -56,6 +57,13 @@ class _PState extends ConsumerState<ProfileScreen> {
           final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
           await api.patch('/account/preferences', {'display_currency': v});
           setState(() => currency = v);
+        }),
+        const Text('Language (v1 English-first; more locales follow).'),
+        DropdownButton<String>(value: language, items: const [DropdownMenuItem(value: 'en', child: Text('English')), DropdownMenuItem(value: 'ha', child: Text('Hausa')), DropdownMenuItem(value: 'yo', child: Text('Yorùbá')), DropdownMenuItem(value: 'ig', child: Text('Igbo'))], onChanged: (v) async {
+          if (v == null) return;
+          final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+          await api.patch('/account/preferences', {'display_language': v});
+          setState(() => language = v);
         }),
         const SizedBox(height: 16),
         const Text('Privacy (NDPA): request deletion of your data.'),

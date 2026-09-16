@@ -18,6 +18,7 @@ class PropertyDetailScreen extends ConsumerStatefulWidget {
 
 class _PState extends ConsumerState<PropertyDetailScreen> {
   Map<String, dynamic>? p;
+  Map<String, dynamic>? host;
   bool agreed = false;
 
   @override
@@ -25,6 +26,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
   Future<void> _load() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     final d = await api.get('/properties/${widget.id}');
+    try { host = Map<String, dynamic>.from(await api.get('/properties/${widget.id}/host')); } catch (_) {}
     setState(() => p = Map<String, dynamic>.from(d as Map));
   }
 
@@ -43,10 +45,15 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(p!['title'] ?? '', style: ShortlefyType.displayMedium(context)),
                 Text('${p!['neighborhood'] ?? ''}, ${p!['city'] ?? ''} · approx. location pre-booking'),
+                if (host != null) Text('Hosted by ${host!['host_name'] ?? ''}${host!['verified'] == true ? ' ✓ verified' : ''}${host!['response_rate'] != null ? ' · responds ${(100 * (host!['response_rate'] as num)).toStringAsFixed(0)}%' : ''}'),
                 const VerifiedBadge(),
                 const SizedBox(height: 12),
                 Text('Amenities', style: ShortlefyType.titleSerif(context)),
                 Wrap(spacing: 8, children: [for (final a in amenities) Chip(label: Text(a['label'] ?? ''))]),
+                const SizedBox(height: 12),
+                Text('Sleeping arrangement', style: ShortlefyType.titleSerif(context)),
+                Text('${p!['bedroom_count']} bedrooms · ${p!['bathroom_count']} bathrooms · sleeps ${p!['max_guests']}'),
+                for (final r in ((p!['bedrooms'] as List?) ?? [])) Text('• ${r['room_label']}: ${r['bed_type']}${r['ensuite'] == true ? ' (en-suite)' : ''}'),
                 const SizedBox(height: 12),
                 Text('The Agreement', style: ShortlefyType.titleSerif(context)),
                 Text('Check-in ${p!['agreement']?['check_in_time'] ?? ''} · Check-out ${p!['agreement']?['check_out_time'] ?? ''}'),

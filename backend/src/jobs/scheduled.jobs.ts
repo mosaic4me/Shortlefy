@@ -40,8 +40,15 @@ export class ScheduledJobs {
     return rows.length;
   }
 
-  /** No-show sweep: confirmed but never checked in 48h past check-in -> system dispute (§4.3). */
-  async raiseNoShowDisputes(): Promise<number> {
+  /** Completion sweep: checked-in stays past checkout date become completed (review-eligible, analytics-counted). */
+  async sweepCompletions(): Promise<number> {
+    const { rows } = await this.db.query(
+      `UPDATE bookings SET status='completed', updated_at=now()
+       WHERE status='checked_in' AND check_out_date < CURRENT_DATE RETURNING id`);
+    return rows.length;
+  }
+
+  /** No-show sweep: confirmed but never checked in 48h past check-in -> system dispute (§4.3). */  async raiseNoShowDisputes(): Promise<number> {
     const { rows } = await this.db.query(
       `INSERT INTO disputes (booking_id, raised_by, category, description)
        SELECT b.id, 'system', 'no_check_in', 'No check-in recorded 48h past scheduled check-in; resolve per cancellation policy.'
