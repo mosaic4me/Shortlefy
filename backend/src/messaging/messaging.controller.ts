@@ -19,6 +19,16 @@ export class MessagingController {
     return rows[0];
   }
 
+  // Guest↔support thread (§6.1): no booking, no owner — support picks these up
+  // in the admin/dispute workspace by booking-less conversation.
+  @Post('support')
+  async openSupport(@Req() req: any, @Body() b: { body: string }) {
+    const { rows } = await this.db.query(
+      `INSERT INTO conversations (booking_id, guest_id, owner_profile_id) VALUES (NULL,$1,NULL) RETURNING *`, [req.user.sub]);
+    if (b.body) await this.db.query(`INSERT INTO messages (conversation_id, sender_id, body) VALUES ($1,$2,$3)`, [rows[0].id, req.user.sub, b.body]);
+    return rows[0];
+  }
+
   @Get('mine/list')
   async mine(@Req() req: any) {
     const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
@@ -33,19 +43,29 @@ export class MessagingController {
   async list(@Req() req: any, @Param('id') id: string) {
     const c = (await this.db.query(`SELECT * FROM conversations WHERE id=$1`, [id])).rows[0];
     if (!c) return [];
-    const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [c.owner_profile_id])).rows[0];
-    if (c.guest_id !== req.user.sub && ownerUser?.user_id !== req.user.sub) throw new ForbiddenException('not_party');
+    if (c.owner_profile_id === null) {
+      if (c.guest_id !== req.user.sub) throw new ForbiddenException('not_party');
+    } else {
+      const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [c.owner_profile_id])).rows[0];
+      if (c.guest_id !== req.user.sub && ownerUser?.user_id !== req.user.sub) throw new ForbiddenException('not_party');
+    }
     return (await this.db.query(`SELECT * FROM messages WHERE conversation_id=$1 ORDER BY created_at`, [id])).rows;
   }
 
   @Post(':id/messages')
   async send(@Req() req: any, @Param('id') id: string, @Body() b: { body?: string; attachment_url?: string }) {
     const c = (await this.db.query(`SELECT * FROM conversations WHERE id=$1`, [id])).rows[0];
-    const ownerUser = c ? (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [c.owner_profile_id])).rows[0] : null;
-    if (!c || (c.guest_id !== req.user.sub && ownerUser?.user_id !== req.user.sub)) throw new ForbiddenException('not_party');
+    if (!c) throw new ForbiddenException('not_party');
+    let other: string | null = null;
+    if (c.owner_profile_id === null) {
+      if (c.guest_id !== req.user.sub) throw new ForbiddenException('not_party'); // support replies via admin console
+    } else {
+      const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [c.owner_profile_id])).rows[0];
+      if (c.guest_id !== req.user.sub && ownerUser?.user_id !== req.user.sub) throw new ForbiddenException('not_party');
+      other = c.guest_id === req.user.sub ? ownerUser.user_id : c.guest_id;
+    }
     const { rows } = await this.db.query(`INSERT INTO messages (conversation_id, sender_id, body, attachment_url) VALUES ($1,$2,$3,$4) RETURNING *`, [id, req.user.sub, b.body ?? null, b.attachment_url ?? null]);
-    const other = c.guest_id === req.user.sub ? ownerUser.user_id : c.guest_id;
-    await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','new_message','New message',$2,'sent')`, [other, (b.body ?? '').slice(0, 120)]);
+    if (other) await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','new_message','New message',$2,'sent')`, [other, (b.body ?? '').slice(0, 120)]);
     return rows[0];
   }
 }

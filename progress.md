@@ -4,10 +4,11 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 5):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 37/37 pass (25 money/contract + 5 controller-flow + 7 session-5). Migrations 002→005
-ship in migrate script — still NOT run against live PG. Flutter SDK still NOT installed —
-new Dart (currency preference) authored, NOT analyzed.
+**Verified baseline (2026-09-16, session 6):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 46/46 pass (25 money/contract + 5 controller-flow + 7 session-5 + 9 session-6).
+Migrations 002→006 ship in migrate script — still NOT run against live PG. Flutter SDK still
+NOT installed — session-6 Dart (auth, stay-details, pending stays, dispute detail, notes,
+wizard forms) authored, NOT analyzed.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -16,7 +17,7 @@ new Dart (currency preference) authored, NOT analyzed.
 - [x] MinIO/S3 storage abstraction + presign helper (no live MinIO tested)
 - [x] `docker-compose.yml` (postgres+postgis, redis, minio, backend)
 - [ ] Migration + seeds RUN against live Postgres (needs infra)
-- [ ] Media compression worker does real work (currently returns `{ok:true}` stub; needs sharp/ffmpeg at deploy)
+- [ ] Photo warm-grade normalization in compress worker (currently returns `{ok:true}` stub; needs sharp/ffmpeg at deploy)
 
 ## 2. Auth & identity
 - [x] Phone OTP request/verify (Termii interface; stub mode without key, prod refuses)
@@ -36,7 +37,9 @@ new Dart (currency preference) authored, NOT analyzed.
 - [x] Availability endpoint (bookings + blocks), manual blocks
 - [x] Amenity (§7.6) + locations + platform_config + curated_collections seeds (files; not run live)
 - [ ] Advance-notice + min/max-nights enforced in SEARCH (only enforced at booking create)
-- [x] Photo warm-grade normalization still pending; BUT 60s video cap enforced at API + DB (migration 005, dual CHECKs)
+- [x] Media upload pipeline: multipart endpoint → SigV4 PUT to MinIO/S3 (no SDK) → media row + compress job; 60s video cap at API + DB (migration 005); wizard basics/agreement/submit forms + locations directory in UI (gallery-pick path authored-UNVERIFIED, server caps enforced)
+- [x] Auth screens in app (phone+OTP with NDPA consent, email login); browsing stays open pre-login, Profile gates to auth when logged out
+- [x] Trips stay-details (confirmed-detail address + rules reveal); Overview pending-stays; admin dispute evidence dialog + reconcile action + verification notes UI + support for owner notes view
 - [x] Guest self check-in geofenced: coords → PostGIS ST_DWithin 500m server-side (`outside_geofence`); absent coords still recorded (auditable), owner_manual exempt
 
 ## 4. Booking engine
@@ -58,9 +61,8 @@ new Dart (currency preference) authored, NOT analyzed.
 - [x] Withdraw: live balances, verified-bank check, row-locked debit, idempotency key, Paystack transfer/recipient
 - [x] Dispute-open AUTO-HOLDS wallet entry to `held` + booking → `disputed` + both-party notify (new `disputes` module)
 - [x] Deposit+balance: `deposit_amount_kobo` + `balance_due_at` set at booking; sweep job auto-cancels past-due unpaid balances (live tokenized auto-charge pending keys)
-- [ ] Monnify withdrawal/disbursement execution (withdraw path is Paystack-only; `provider=monnify` records stub code)
-- [ ] Daily reconciliation AUTO-HEAL (report query only; no provider-list cross-check — needs live keys)
-- [ ] Refund-to-guest execution via provider (dispute `refund_*` only reverses ledger; no provider refund call)
+- [x] Monnify disbursement execution path in withdrawals (stub-gated); Paystack refund call on full-refund dispute resolution (best-effort, audit-logged; partials ledger-only until operator acts)
+- [ ] Reconciliation AUTO-HEAL (report query + manual confirm exist; provider-list cross-check needs live keys)
 
 ## 6. `shortlefy_ui` design system
 - [x] Colors, Fraunces+Inter type (tabular prices), ShortlefyTheme guest/owner, GlassPanel, buttons, PropertyCard + VerifiedBadge
@@ -88,14 +90,16 @@ new Dart (currency preference) authored, NOT analyzed.
 - [x] Curated-collection manager: create collection, attach (active-only enforced) / detach properties
 
 ## 10. Notifications / messaging / reviews
-- [x] Backend: notifications table + matrix events on booking-confirm/payout/message; Socket.IO gateway + conversation/message endpoints; reviews verified-stay-only + owner response + rating rollup
+- [x] Messaging: guest↔owner + support threads (nullable owner, migration 006); thread list/send UI + support contact in inbox
+- [x] Notifications matrix §16 fully scheduled: expiring-soon (30m), check-in day, balance 3d/1d, review nudge — deduped, every 10 min (live push/email/sms fan-out still needs keys)
+- [x] Cancel notifies both parties with refund due
 - [ ] Real FCM/Resend/Termii SEND paths (queued/queued_stub rows only — needs live keys)
-- [ ] Flutter messaging UI, notifications list UI, review form UI (missing)
 
 ## 11. Tests (money path heaviest)
 - [x] 25 unit/contract tests pass (money math, cancellation, deposit, long-stay split, request/dispute contracts, collections/wishlist/NDPA/analytics/CSV SQL contracts)
 - [x] 5 controller-flow tests pass with stub Pool (approve/decline guards, cancel refund math, pay-init approval gate blocks provider init)
 - [x] 7 session-5 tests pass (haversine + geofence SQL, media-cap migration/API, date-aware search SQL, Google aud gate, currency validation + erase guard)
+- [x] 9 session-6 tests pass (notes/support migration + endpoints, dispute evidence + manual-confirm guards, 4 sweeps + schedule, Monnify/Paystack paths, SigV4/multipart/locations)
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

@@ -170,6 +170,12 @@ export class BookingsController {
       await client.query('BEGIN');
       await client.query(`UPDATE bookings SET status=$2, updated_at=now() WHERE id=$1`, [id, isGuest ? 'cancelled_by_guest' : 'cancelled_by_owner']);
       await client.query(`UPDATE wallet_entries SET status='reversed', updated_at=now() WHERE booking_id=$1 AND status IN ('pending','held')`, [id]);
+      const ownerUser = (await client.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [bk.owner_profile_id])).rows[0];
+      await client.query(
+        `INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES
+         ($1,'in_app','booking_cancelled','Booking cancelled','Booking ${bk.booking_code} was cancelled. Refund due (kobo): ${refundDue}.','sent'),
+         ($2,'in_app','booking_cancelled','Booking cancelled','Booking ${bk.booking_code} was cancelled. Refund due (kobo): ${refundDue}.','sent')`,
+        [bk.guest_id, ownerUser.user_id]);
       await client.query('COMMIT');
     } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
     return { status: isGuest ? 'cancelled_by_guest' : 'cancelled_by_owner', refund_basis_points: bps, refund_due_kobo: refundDue, provider_refund: 'requires_live_provider_key' };

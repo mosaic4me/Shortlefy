@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/providers.dart';
+import 'auth_screen.dart';
 
 // Profile: NIN/BVN verification (required pre-first-payment), role switcher,
 // display-currency preference (cosmetic; charges always NGN).
@@ -33,6 +34,8 @@ class _PState extends ConsumerState<ProfileScreen> {
   }
   @override
   Widget build(BuildContext context, ) {
+    // Logged out → auth screens (browsing elsewhere stays open per §7.1).
+    if (ref.watch(sessionProvider) == null) return const AuthScreen();
     final role = ref.watch(roleProvider);
     return Scaffold(appBar: AppBar(title: const Text('Profile')),
       body: ListView(padding: const EdgeInsets.all(20), children: [

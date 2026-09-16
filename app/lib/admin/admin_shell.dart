@@ -52,6 +52,49 @@ class _AState extends ConsumerState<AdminShell> {
     _load(2);
   }
 
+  Future<void> _disputeDetail(String id) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    final d = Map<String, dynamic>.from(await api.get('/admin/disputes/$id'));
+    if (!mounted) return;
+    final bk = d['booking'] ?? {};
+    final convs = (d['conversations'] as List? ?? []);
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      title: Text('Dispute ${d['dispute']?['category']}'),
+      content: SizedBox(width: 400, child: SingleChildScrollView(child: Text(
+        'Booking ${bk['booking_code']} · ${bk['status']} · total ${bk['total_amount_kobo']}\n'
+        'Agreement accepted: ${d['acceptance'] != null}\n'
+        'Wallet: ${(d['wallet'] as List? ?? []).map((w) => "${w['entry_type']} ${w['amount_kobo']} ${w['status']}").join('; ')}\n'
+        'Threads: ${convs.length}'))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+    ));
+  }
+
+  Future<void> _notes(String kind, String id) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    final notes = await api.get('/admin/verification-notes?target_type=$kind&target_id=$id') as List? ?? [];
+    if (!mounted) return;
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Verification notes'),
+      content: SizedBox(width: 400, child: SingleChildScrollView(child: Column(children: [
+        for (final n in notes) ListTile(title: Text(n['body'] ?? ''), subtitle: Text(n['created_at'] ?? '')),
+        TextField(controller: reasonCtl, decoration: const InputDecoration(hintText: 'Request info / note to owner…')),
+      ]))),
+      actions: [TextButton(onPressed: () async {
+        await api.post('/admin/verification-notes', {'target_type': kind, 'target_id': id, 'body': reasonCtl.text});
+        reasonCtl.clear();
+        if (ctx.mounted) Navigator.pop(ctx);
+      }, child: const Text('Send'))],
+    ));
+  }
+
+  Future<void> _reconcile(String bookingId) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      await api.post('/admin/bookings/$bookingId/confirm', {'note': 'Manual confirm from console: ${resolutionCtl.text}'});
+      _load(1);
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
   @override void initState() { super.initState(); _load(0); }
 
   @override
@@ -77,21 +120,29 @@ class _AState extends ConsumerState<AdminShell> {
             const Text('Owners'),
             for (final o in owners) ListTile(title: Text(o['business_name'] ?? o['full_name'] ?? ''), subtitle: Text(o['id']),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(icon: const Icon(Icons.note_add), onPressed: () => _notes('owner', o['id'])),
                 IconButton(icon: const Icon(Icons.check), onPressed: () => _decide('owner', o['id'], true)),
                 IconButton(icon: const Icon(Icons.close), onPressed: () => _decide('owner', o['id'], false)),
               ])),
             const Text('Properties'),
             for (final p in props) ListTile(title: Text(p['title'] ?? ''), subtitle: Text(p['id']),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(icon: const Icon(Icons.note_add), onPressed: () => _notes('property', p['id'])),
                 IconButton(icon: const Icon(Icons.check), onPressed: () => _decide('property', p['id'], true)),
                 IconButton(icon: const Icon(Icons.close), onPressed: () => _decide('property', p['id'], false)),
               ])),
           ],
-          if (i == 1) for (final b in bookings) ListTile(title: Text(b['booking_code'] ?? ''), subtitle: Text(b['status'] ?? '')),
+          if (i == 1) ...[
+            TextField(controller: resolutionCtl, decoration: const InputDecoration(hintText: 'Manual-confirm note (required, audit-logged)')),
+            for (final b in bookings) ListTile(title: Text(b['booking_code'] ?? ''), subtitle: Text(b['status'] ?? ''),
+              trailing: (b['status'] == 'pending_payment_confirmation') ? IconButton(icon: const Icon(Icons.task_alt), onPressed: () => _reconcile(b['id'])) : null),
+          ],
           if (i == 2) ...[
             TextField(controller: resolutionCtl, decoration: const InputDecoration(hintText: 'Resolution note (logged to audit)')),
             DropdownButton<String>(value: resolveAction, items: const [DropdownMenuItem(value: 'release_owner', child: Text('Release to owner')), DropdownMenuItem(value: 'refund_guest_full', child: Text('Refund guest full')), DropdownMenuItem(value: 'refund_guest_partial', child: Text('Refund guest partial')), DropdownMenuItem(value: 'split', child: Text('Split')), DropdownMenuItem(value: 'escalate', child: Text('Escalate'))], onChanged: (v) => setState(() => resolveAction = v!)),
-            for (final d in disputes) ListTile(title: Text(d['category'] ?? ''), subtitle: Text(d['status'] ?? ''), trailing: IconButton(icon: const Icon(Icons.gavel), onPressed: () => _resolve(d['id']))),
+            for (final d in disputes) ListTile(title: Text(d['category'] ?? ''), subtitle: Text(d['status'] ?? ''),
+              onTap: () => _disputeDetail(d['id']),
+              trailing: IconButton(icon: const Icon(Icons.gavel), onPressed: () => _resolve(d['id']))),
           ],
           if (i == 3) ...[
             for (final c in config) ListTile(title: Text(c['key'] ?? ''), subtitle: Text('${c['value']}')),

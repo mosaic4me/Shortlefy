@@ -61,10 +61,23 @@ export class OwnersController {
   }
 
   @Post('me')
-  async me(@Req() req: any) {
-    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0] ?? null;
+  async me(@Req() req: any) {    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0] ?? null;
     const banks = owner ? (await this.db.query(`SELECT * FROM owner_bank_accounts WHERE owner_profile_id=$1 ORDER BY created_at`, [owner.id])).rows : [];
     return { owner, banks };
+  }
+
+  // Verification notes addressed to me (§10.1 request-info): my owner profile +
+  // all my properties, newest first. Owners act on these, then await re-review.
+  @Post('notes')
+  async myNotes(@Req() req: any) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) throw new BadRequestException('not_an_owner');
+    const props = (await this.db.query(`SELECT id FROM properties WHERE owner_profile_id=$1`, [owner.id])).rows;
+    const ids = props.map((p: any) => p.id);
+    const { rows } = await this.db.query(
+      `SELECT * FROM verification_notes WHERE (target_type='owner' AND target_id=$1) OR (target_type='property' AND target_id = ANY($2::uuid[])) ORDER BY created_at DESC`,
+      [owner.id, ids]);
+    return rows;
   }
 
   // Owner analytics/ops suite (§8.5): per-property + portfolio revenue, occupancy

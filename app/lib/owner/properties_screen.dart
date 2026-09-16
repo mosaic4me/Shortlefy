@@ -14,6 +14,19 @@ class _PState extends ConsumerState<PropertiesScreen> {
   final titleCtl = TextEditingController();
   final propCtl = TextEditingController();
   final holdCtl = TextEditingController(text: '120');
+  final fTitle = TextEditingController();
+  final fDesc = TextEditingController();
+  final fAddr = TextEditingController();
+  final fLat = TextEditingController(text: '6.45');
+  final fLng = TextEditingController(text: '3.39');
+  final fGuests = TextEditingController(text: '4');
+  final fRate = TextEditingController(text: '25000');
+  final fIn = TextEditingController(text: '14:00');
+  final fOut = TextEditingController(text: '12:00');
+  final fDur = TextEditingController();
+  String? locId;
+  List<dynamic> locations = [];
+  String fType = 'apartment';
   String bookingMode = 'instant';
   String paymentMode = 'full';
   String cancelPolicy = 'moderate';
@@ -24,6 +37,43 @@ class _PState extends ConsumerState<PropertiesScreen> {
       'cancellation_policy': cancelPolicy, 'reservation_hold_minutes': int.tryParse(holdCtl.text) ?? 120,
     });
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved: ${r['status']}')));
+  }
+  Future<List<dynamic>> _locations() async {
+    if (locations.isNotEmpty) return locations;
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try { locations = await api.get('/properties/locations') as List? ?? []; } catch (_) {}
+    return locations;
+  }
+
+  Future<void> _createFull() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    final r = await api.post('/properties', {
+      'title': fTitle.text, 'description': fDesc.text, 'address_line': fAddr.text,
+      'property_type': fType, 'location_id': locId, 'geo_lat': double.parse(fLat.text), 'geo_lng': double.parse(fLng.text),
+      'max_guests': int.parse(fGuests.text), 'base_nightly_rate_kobo': (double.parse(fRate.text) * 100).toInt(),
+    });
+    setState(() => propCtl.text = r['id']);
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Draft created — id filled below.')));
+  }
+
+  Future<void> _saveAgreement() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    await api.post('/properties/${propCtl.text}/agreement', {'check_in_time': fIn.text, 'check_out_time': fOut.text});
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Agreement version saved.')));
+  }
+
+  Future<void> _submit() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      await api.post('/properties/${propCtl.text}/submit', {});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Submitted for verification.')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
+  // Media upload needs image_picker + platform setup; until the Flutter toolchain
+  // runs here this path is authored-UNVERIFIED (see progress.md). Server enforces caps.
+  Future<void> _uploadMedia() async {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pick media via gallery (image_picker) then POST multipart /media-upload — pending toolchain verify.')));
   }
   Future<void> _createDraft() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
@@ -54,6 +104,28 @@ class _PState extends ConsumerState<PropertiesScreen> {
         ]),
         TextField(controller: holdCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hold window minutes (30–1440)')),
         ShortlefyButton(label: 'Save settings', onPressed: _saveSettings),
+        const Divider(),
+        const Text('Step 1 — Basics (creates a draft)'),
+        FutureBuilder(future: _locations(), builder: (ctx, snap) => DropdownButton<String>(value: locId, hint: const Text('Neighborhood'),
+          items: [for (final l in locations) DropdownMenuItem(value: l['id'] as String, child: Text('${l['neighborhood']}, ${l['city']}'))],
+          onChanged: (v) => setState(() => locId = v))),
+        TextField(controller: fTitle, decoration: const InputDecoration(labelText: 'Title')),
+        TextField(controller: fDesc, decoration: const InputDecoration(labelText: 'Description')),
+        TextField(controller: fAddr, decoration: const InputDecoration(labelText: 'Full address (hidden pre-booking)')),
+        Row(children: [Expanded(child: TextField(controller: fLat, decoration: const InputDecoration(labelText: 'Lat'))), Expanded(child: TextField(controller: fLng, decoration: const InputDecoration(labelText: 'Lng')))]),
+        Row(children: [Expanded(child: TextField(controller: fGuests, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max guests'))), Expanded(child: TextField(controller: fRate, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '₦/night')))]),
+        ShortlefyButton(label: 'Create draft', onPressed: _createFull),
+        const Divider(),
+        const Text('Step 6 — Agreement (structured, versioned)'),
+        Row(children: [Expanded(child: TextField(controller: fIn, decoration: const InputDecoration(labelText: 'Check-in HH:MM'))), Expanded(child: TextField(controller: fOut, decoration: const InputDecoration(labelText: 'Check-out HH:MM')))]),
+        ShortlefyButton(label: 'Save agreement', onPressed: _saveAgreement, primary: false),
+        const Divider(),
+        const Text('Step 4 — Media (photo ≤10MB, video ≤60s/100MB)'),
+        Row(children: [Expanded(child: TextField(controller: fDur, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'Video seconds (blank for photo)'))),
+          IconButton(icon: const Icon(Icons.upload), onPressed: _uploadMedia)]),
+        const Divider(),
+        const Text('Step 7 — Submit for verification (needs ≥8 photos + agreement)'),
+        ShortlefyButton(label: 'Submit', onPressed: _submit),
       ]),
       floatingActionButton: FloatingActionButton(onPressed: _createDraft, child: const Icon(Icons.add)),
     );

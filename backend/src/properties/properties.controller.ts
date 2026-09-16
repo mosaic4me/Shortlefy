@@ -12,8 +12,7 @@ export class PropertiesController {
   constructor(@Inject(PG_POOL) private db: Pool, private storage: StorageService, private queues: QueuesService) {}
 
   @Get('search')
-  async search(@Query() q: any) {
-    // Only active, admin-approved properties ever reach guests (§2.2).
+  async search(@Query() q: any) {    // Only active, admin-approved properties ever reach guests (§2.2).
     const params: any[] = [];
     let where = `p.status='active'`;
     if (q.location_id) { params.push(q.location_id); where += ` AND p.location_id=$${params.length}`; }
@@ -47,6 +46,12 @@ export class PropertiesController {
        ORDER BY p.average_rating DESC, p.review_count DESC LIMIT 50`, params);
     // Exact address NEVER exposed pre-booking: approximate payload only (§7.3).
     return rows.map((r) => ({ ...r, address_line: undefined, geo_point: undefined }));
+  }
+
+  // Locations directory (feeds wizard address step + search autocomplete).
+  @Get('locations')
+  async locations() {
+    return (await this.db.query(`SELECT * FROM locations ORDER BY city, neighborhood`)).rows;
   }
 
   @Get(':id')
@@ -122,6 +127,31 @@ export class PropertiesController {
     const { rows } = await this.db.query(
       `INSERT INTO property_media (property_id, media_type, url, display_order, is_cover, duration_seconds) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [id, b.media_type, url, b.display_order ?? 0, !!b.is_cover, b.duration_seconds ?? null],
+    );
+    await this.queues.enqueueMediaCompress(id, rows[0].id);
+    return rows[0];
+  }
+
+  // Direct byte upload (multipart) → SigV4 PUT to MinIO/S3 → media row + compress job.
+  // Caps: photo ≤10MB, video ≤100MB and ≤60s (duration from client metadata, DB re-checks).
+  @Post(':id/media-upload')
+  @UseGuards(JwtGuard)
+  async uploadMedia(@Req() req: any, @Param('id') id: string, @Query('media_type') mediaType: string, @Query('duration_seconds') durationQs?: string) {
+    await this.assertOwner(req.user.sub, id);
+    if (mediaType !== 'photo' && mediaType !== 'video') throw new BadRequestException('bad_media_type');
+    const file = await req.file?.();
+    if (!file) throw new BadRequestException('file_required');
+    const buf: Buffer = await file.toBuffer();
+    const cap = mediaType === 'photo' ? 10 * 1024 * 1024 : 100 * 1024 * 1024;
+    if (buf.length > cap) throw new BadRequestException('file_too_large');
+    const duration = durationQs !== undefined ? +durationQs : null;
+    if (mediaType === 'video' && (duration === null || duration > 60)) throw new BadRequestException('video_max_60s');
+    const safe = String(file.filename ?? 'upload').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const key = `properties/${id}/${Date.now()}-${safe}`;
+    const url = await this.storage.putObject(key, buf, file.mimetype ?? 'application/octet-stream');
+    const { rows } = await this.db.query(
+      `INSERT INTO property_media (property_id, media_type, url, display_order, is_cover, duration_seconds) VALUES ($1,$2,$3, COALESCE((SELECT MAX(display_order)+1 FROM property_media WHERE property_id=$1),0), false, $4) RETURNING *`,
+      [id, mediaType, url, duration],
     );
     await this.queues.enqueueMediaCompress(id, rows[0].id);
     return rows[0];

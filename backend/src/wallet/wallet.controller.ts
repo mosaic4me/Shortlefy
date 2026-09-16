@@ -4,13 +4,14 @@ import { randomUUID } from 'crypto';
 import { PG_POOL } from '../database/database.module';
 import { JwtGuard } from '../auth/jwt.guard';
 import { PaystackService } from '../payments/paystack.service';
+import { MonnifyService } from '../payments/monnify.service';
 
 // Wallet §4.2 + §14.2/14.3: pending (booked, pre-T+24h) vs available (withdrawable).
 // Balances pulled live, never stale cache (§8.2). Withdrawals are idempotent + row-locked.
 @Controller('wallet')
 @UseGuards(JwtGuard)
 export class WalletController {
-  constructor(@Inject(PG_POOL) private db: Pool, private paystack: PaystackService) {}
+  constructor(@Inject(PG_POOL) private db: Pool, private paystack: PaystackService, private monnify: MonnifyService) {}
 
   private async ownerOf(userId: string) {
     const o = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [userId])).rows[0];
@@ -85,11 +86,15 @@ export class WalletController {
         if (recipient) {
           const t = await this.paystack.initiateTransfer(b.amount_kobo, recipient, w.idempotency_key);
           transferCode = t.transfer_code;
-          if (!t.stub) await this.db.query(`UPDATE withdrawals SET provider_transfer_code=$2 WHERE id=$1`, [w.id, transferCode]);
-          else await this.db.query(`UPDATE withdrawals SET provider_transfer_code=$2 WHERE id=$1`, [w.id, transferCode]);
+          await this.db.query(`UPDATE withdrawals SET provider_transfer_code=$2 WHERE id=$1`, [w.id, transferCode]);
         } else {
           await this.db.query(`UPDATE withdrawals SET provider_transfer_code=$2 WHERE id=$1`, [w.id, transferCode]);
         }
+      } else {
+        // Monnify disbursement rail (§11.4 redundancy): same idempotency + tracking.
+        const t = await this.monnify.initiateDisbursement({ amountKobo: b.amount_kobo, accountNumber: bank.account_number, bankCode: bank.bank_code, accountName: bank.resolved_account_name, reference: w.idempotency_key });
+        transferCode = t.reference;
+        await this.db.query(`UPDATE withdrawals SET provider_transfer_code=$2 WHERE id=$1`, [w.id, transferCode]);
       }
       return (await this.db.query(`SELECT * FROM withdrawals WHERE id=$1`, [w.id])).rows[0];
     } catch (e) {

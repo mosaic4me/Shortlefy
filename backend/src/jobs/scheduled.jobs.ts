@@ -79,4 +79,90 @@ export class ScheduledJobs {
        WHERE b.status='pending_payment_confirmation' AND b.created_at < now() - interval '30 minutes'`);
     return rows;
   }
+
+  // ---- Notification sweeps (§16 matrix). All dedupe via the notifications table
+  // (data JSONB carries booking_id + window) so repeats are safe. Channels fan out
+  // to push/email/sms in the worker when live keys exist; in_app rows always land.
+
+  /** Request-to-book expiring within 30 min: nudge unpaid guest + unresponded owner. */
+  async sweepExpiringSoon(): Promise<number> {
+    const rows = (await this.db.query(
+      `SELECT b.*, p.owner_profile_id FROM bookings b JOIN properties p ON p.id=b.property_id
+       WHERE b.status='reserved_unpaid' AND b.reservation_expires_at BETWEEN now() AND now() + interval '30 minutes'`)).rows;
+    let n = 0;
+    for (const b of rows) {
+      const dup = (await this.db.query(
+        `SELECT 1 FROM notifications WHERE event='request_expiring' AND data->>'booking_id'=$1 LIMIT 1`, [b.id])).rows[0];
+      if (dup) continue;
+      const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [b.owner_profile_id])).rows[0];
+      await this.db.query(
+        `INSERT INTO notifications (user_id, channel, event, title, body, data, status) VALUES
+         ($1,'in_app','request_expiring','Request expiring soon','Your hold expires within 30 minutes — complete payment now.', $3,'sent'),
+         ($2,'in_app','request_expiring','Request expiring soon','A booking request on your property expires within 30 minutes.', $3,'sent')`,
+        [b.guest_id, ownerUser.user_id, JSON.stringify({ booking_id: b.id })]);
+      n++;
+    }
+    return n;
+  }
+
+  /** Check-in day: guest gets address + house rules pointer; owner gets mark-arrived shortcut. */
+  async sweepCheckinDay(): Promise<number> {
+    const rows = (await this.db.query(
+      `SELECT b.*, p.owner_profile_id, p.address_line FROM bookings b JOIN properties p ON p.id=b.property_id
+       WHERE b.status='confirmed' AND b.check_in_date = CURRENT_DATE`)).rows;
+    let n = 0;
+    for (const b of rows) {
+      const dup = (await this.db.query(
+        `SELECT 1 FROM notifications WHERE event='checkin_day' AND data->>'booking_id'=$1 LIMIT 1`, [b.id])).rows[0];
+      if (dup) continue;
+      const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [b.owner_profile_id])).rows[0];
+      await this.db.query(
+        `INSERT INTO notifications (user_id, channel, event, title, body, data, status) VALUES
+         ($1,'in_app','checkin_day','Check-in today','Today is check-in day. Address: ${b.address_line}. Tap "I\'ve arrived" on arrival.', $3,'sent'),
+         ($2,'in_app','checkin_day','Guest arrives today','A guest checks in today — use "mark guest as arrived" once they are in.', $3,'sent')`,
+        [b.guest_id, ownerUser.user_id, JSON.stringify({ booking_id: b.id })]);
+      n++;
+    }
+    return n;
+  }
+
+  /** Deposit balance due: 3-day and 1-day windows before balance_due_at (§16). */
+  async sweepBalanceReminders(): Promise<number> {
+    const rows = (await this.db.query(
+      `SELECT * FROM bookings WHERE payment_mode='deposit' AND status='confirmed' AND balance_due_at IS NOT NULL AND balance_due_at <= now() + interval '3 days'
+        AND NOT EXISTS (SELECT 1 FROM payment_transactions t WHERE t.booking_id=bookings.id AND t.transaction_type='booking_balance' AND t.status='success')`)).rows;
+    let n = 0;
+    for (const b of rows) {
+      const hoursLeft = (new Date(b.balance_due_at).getTime() - Date.now()) / 3600000;
+      const window = hoursLeft <= 24 ? '1day' : '3day';
+      const dup = (await this.db.query(
+        `SELECT 1 FROM notifications WHERE event='balance_due' AND data->>'booking_id'=$1 AND data->>'window'=$2 LIMIT 1`, [b.id, window])).rows[0];
+      if (dup) continue;
+      await this.db.query(
+        `INSERT INTO notifications (user_id, channel, event, title, body, data, status) VALUES
+         ($1,'in_app','balance_due','Balance payment due','Your remaining balance auto-charges soon. Keep your payment method funded.', $2,'sent')`,
+        [b.guest_id, JSON.stringify({ booking_id: b.id, window })]);
+      n++;
+    }
+    return n;
+  }
+
+  /** Review nudge: checked-in >24h ago, no review yet, no prior nudge (soft banner fuel). */
+  async sweepReviewNudges(): Promise<number> {
+    const rows = (await this.db.query(
+      `SELECT b.* FROM bookings b WHERE b.status='checked_in' AND b.checked_in_at < now() - interval '24 hours'
+        AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.booking_id=b.id)`)).rows;
+    let n = 0;
+    for (const b of rows) {
+      const dup = (await this.db.query(
+        `SELECT 1 FROM notifications WHERE event='review_nudge' AND data->>'booking_id'=$1 LIMIT 1`, [b.id])).rows[0];
+      if (dup) continue;
+      await this.db.query(
+        `INSERT INTO notifications (user_id, channel, event, title, body, data, status) VALUES
+         ($1,'in_app','review_nudge','How was your stay?','Leave a verified-stay review when ready.', $2,'sent')`,
+        [b.guest_id, JSON.stringify({ booking_id: b.id })]);
+      n++;
+    }
+    return n;
+  }
 }

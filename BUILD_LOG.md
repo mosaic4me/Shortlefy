@@ -9,6 +9,13 @@ Per blueprint instruction: flag any point where a third-party provider requires 
 - Settlement model implemented literally per §4 + §14: pay-in-full or deposit+balance at booking → `payment_transactions` success only on signature-verified webhook (never client callback alone) → `wallet_entries(status='pending')` → `release_pending_payouts` job flips to `available` at `checked_in_at + 24h` iff no open dispute → manual `Withdraw` → Paystack Transfer / Monnify Disbursement with idempotency key; failure re-credits.
 - Reservation hold: `reserved_unpaid` + `reservation_expires_at` per-property `reservation_hold_minutes` (default 120, min 30, max 1440); server-side expiry job, not client timer (§4.5).
 
+## 2026-09-16 — Session 6: notification sweeps, support threads, rails, upload pipeline
+- `notifications` dedupe convention: `data={booking_id, window}` per event; sweeps run every 10 min.
+- Support threads are booking-less/owner-less conversations; guest↔owner guards null-safe.
+- Monnify single-disbursement + Paystack refund implemented, both stub-gated on live keys.
+- Media upload: `@fastify/multipart` (100MB) + SigV4 `putObject` (no SDK). Needs `S3_ACCESS_KEY/SECRET` + live MinIO; gallery-pick Flutter path authored but UNVERIFIED (no SDK).
+- New live-key-adjacent gates: `GOOGLE_CLIENT_ID` (social), S3 creds (upload). No silent mocks.
+
 ## Third-party live-key gates (stubs are explicit, never silent mocks)
 1. **Paystack** — needs `PAYSTACK_SECRET_KEY` (+ merchant CAC registration per §21.4) for live init/transfer/webhook (`paystackSignature` verify). Without it, `PaystackService` runs in `stub` mode and webhooks must use `x-paystack-signature` of test secret; transfers are queued not executed. Code: `backend/src/payments/paystack.service.ts`.
 2. **Monnify** — needs `MONNIFY_API_KEY/SECRET_KEY/CONTRACT_CODE` + webhook secret. Secondary/redundancy rail; same stub behavior. Code: `backend/src/payments/monnify.service.ts`.

@@ -8,7 +8,7 @@ class FakeClient {
   queries: string[] = [];
   async query(text: string, params?: any[]) {
     this.queries.push(text);
-    return this.pool.handle(text, params ?? []);
+    return this.pool.query(text, params ?? []);
   }
   release() {}
 }
@@ -17,6 +17,7 @@ class FakePool {
   calls: { sql: string; params: any[] }[] = [];
   constructor(private handler: (sql: string, params: any[]) => any[] | null) {}
   async query(text: string, params: any[] = []) {
+    if (text === 'BEGIN' || text === 'COMMIT' || text === 'ROLLBACK') return { rows: [] };
     this.calls.push({ sql: text, params });
     const rows = this.handler(text, params);
     if (rows === null) throw new Error('unexpected_query: ' + text.slice(0, 80));
@@ -84,8 +85,10 @@ describe('cancellation refunds', () => {
     const pool = new FakePool((sql) => {
       if (sql.includes('FROM bookings b JOIN properties p')) return [bookingRow({ status: 'confirmed' })];
       if (sql.includes('FROM owner_profiles WHERE user_id')) return [];
+      if (sql.includes('SELECT user_id FROM owner_profiles WHERE id=')) return [{ user_id: 'owner-user-1' }];
       if (sql.includes('UPDATE bookings SET status=$2')) return [];
       if (sql.includes('UPDATE wallet_entries SET status=')) return [];
+      if (sql.includes('INSERT INTO notifications')) return [];
       return null;
     });
     const ctl = new BookingsController(pool as any);

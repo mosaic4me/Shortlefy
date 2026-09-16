@@ -13,6 +13,7 @@ class _IState extends ConsumerState<InboxScreen> {
   List<dynamic> messages = [];
   String? openId;
   final msgCtl = TextEditingController();
+  final supportCtl = TextEditingController();
 
   @override void initState() { super.initState(); _loadThreads(); }
   Future<void> _loadThreads() async {
@@ -36,7 +37,17 @@ class _IState extends ConsumerState<InboxScreen> {
   Widget build(BuildContext context) {
     if (openId == null) {
       return Scaffold(appBar: AppBar(title: const Text('Inbox')),
-        body: ListView(children: [for (final t in threads) ListTile(title: Text(t['last_body'] ?? 'New conversation'), onTap: () => _open(t['id']))]));
+        body: ListView(children: [
+          Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+            Expanded(child: TextField(controller: supportCtl, decoration: const InputDecoration(hintText: 'Message support…'))),
+            IconButton(icon: const Icon(Icons.support_agent), onPressed: () async {
+              final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+              final c = await api.post('/conversations/support', {'body': supportCtl.text});
+              supportCtl.clear();
+              _open(c['id']);
+            }),
+          ])),
+          for (final t in threads) ListTile(title: Text(t['last_body'] ?? 'New conversation'), onTap: () => _open(t['id']))]));
     }
     return Scaffold(appBar: AppBar(title: const Text('Thread'), leading: BackButton(onPressed: () => setState(() => openId = null))),
       body: Column(children: [

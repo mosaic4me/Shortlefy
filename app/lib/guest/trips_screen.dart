@@ -23,6 +23,17 @@ class _TState extends ConsumerState<TripsScreen> {
     await api.post('/bookings/$id/check-in', {'method': 'guest_geofence'});
     _load();
   }
+  Future<void> _stayDetails(Map<String, dynamic> t) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    final d = Map<String, dynamic>.from(await api.get("/properties/${t['property_id']}?for_booking=confirmed"));
+    if (!mounted) return;
+    final rules = ((d['agreement']?['house_rules'] as List?) ?? []).map((r) => r['label'] ?? r['code'] ?? '').join(', ');
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      title: Text(d['title'] ?? ''),
+      content: Text('Address: ${d['address_line'] ?? ''}\nCheck-in ${d['agreement']?['check_in_time']} · out ${d['agreement']?['check_out_time']}\nRules: $rules'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+    ));
+  }
   Future<void> _review(String bookingId) async {
     if (!mounted) return;
     final comment = TextEditingController();
@@ -46,9 +57,13 @@ class _TState extends ConsumerState<TripsScreen> {
         padding: const EdgeInsets.all(16),
         children: [for (final t in trips) Card(child: ListTile(
           title: Text(t['booking_code'] ?? ''), subtitle: Text('${t['status']} · ${formatKobo(t['total_amount_kobo'] ?? 0)}'),
-          trailing: (t['status'] == 'confirmed')
-            ? TextButton(onPressed: () => _arrive(t['id']), child: const Text("I've arrived"))
-            : ((t['status'] == 'checked_in' || t['status'] == 'completed') ? TextButton(onPressed: () => _review(t['id']), child: const Text('Review')) : null)))],
+          trailing: (t['status'] == 'confirmed' || t['status'] == 'checked_in')
+            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                TextButton(onPressed: () => _stayDetails(Map<String, dynamic>.from(t)), child: const Text('Stay details')),
+                if (t['status'] == 'confirmed') TextButton(onPressed: () => _arrive(t['id']), child: const Text("I've arrived")),
+                if (t['status'] == 'checked_in') TextButton(onPressed: () => _review(t['id']), child: const Text('Review')),
+              ])
+            : (t['status'] == 'completed' ? TextButton(onPressed: () => _review(t['id']), child: const Text('Review')) : null)))],
       ),
     );
   }

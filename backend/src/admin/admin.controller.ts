@@ -2,6 +2,7 @@ import { Body, Controller, Get, Inject, Param, Post, Query, Req, UseGuards, BadR
 import { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module';
 import { JwtGuard } from '../auth/jwt.guard';
+import { PaystackService } from '../payments/paystack.service';
 
 // Admin Console API (§10). Verification queue FIRST (gates everything else going live),
 // then bookings monitor, disputes, commission/config, analytics.
@@ -14,7 +15,7 @@ function isAdminEmail(email?: string): boolean {
 @Controller('admin')
 @UseGuards(JwtGuard)
 export class AdminController {
-  constructor(@Inject(PG_POOL) private db: Pool) {}
+  constructor(@Inject(PG_POOL) private db: Pool, private paystack: PaystackService) {}
 
   private async assertAdmin(userId: string) {
     const u = (await this.db.query(`SELECT email FROM users WHERE id=$1`, [userId])).rows[0];
@@ -84,8 +85,28 @@ export class AdminController {
       }
       await client.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'dispute.resolve','disputes',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
       await client.query('COMMIT');
-    } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
-    return { ok: true };
+      // Best-effort provider refund (never blocks the resolution): full refunds call
+      // Paystack against the booking's successful charge; partials stay ledger-only
+      // until the operator refunds the exact kobo via provider dashboard (key-gated).
+      let providerRefund: any = { skipped: true };
+      if (b.action === 'refund_guest_full') {
+        try {
+          const tx = (await this.db.query(`SELECT provider_reference, provider FROM payment_transactions WHERE booking_id=$1 AND status='success' ORDER BY created_at DESC LIMIT 1`, [d.booking_id])).rows[0];
+          providerRefund = tx && tx.provider === 'paystack'
+            ? await this.paystack.refundPayment(tx.provider_reference)
+            : { ok: false, stub: true, reason: 'non_paystack_or_missing_tx' };
+        } catch (e: any) {
+          providerRefund = { ok: false, error: String(e?.message ?? e) };
+        }
+        await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'dispute.provider_refund','disputes',$2,$3)`, [req.user.sub, id, JSON.stringify(providerRefund)]);
+      }
+      return { ok: true, providerRefund };
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 
   @Get('config')
@@ -163,5 +184,64 @@ export class AdminController {
     await this.db.query(`DELETE FROM users WHERE id=$1`, [d.user_id]);
     await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'ndpa.erase','deletion_requests',$2,'{}')`, [req.user.sub, id]);
     return { ok: true };
+  }
+
+  // Request-more-info thread (§10.1): admin note visible to the owner; owners
+  // read their notes via GET /owners/notes. Every note is audit-logged.
+  @Post('verification-notes')
+  async addNote(@Req() req: any, @Body() b: { target_type: 'owner' | 'property'; target_id: string; body: string }) {
+    await this.assertAdmin(req.user.sub);
+    if (!b.body || !['owner', 'property'].includes(b.target_type)) throw new BadRequestException('bad_note');
+    const { rows } = await this.db.query(
+      `INSERT INTO verification_notes (target_type, target_id, admin_user_id, body) VALUES ($1,$2,$3,$4) RETURNING *`,
+      [b.target_type, b.target_id, req.user.sub, b.body]);
+    await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'verification.note',$2,$3,$4)`, [req.user.sub, b.target_type, b.target_id, JSON.stringify({ body: b.body })]);
+    return rows[0];
+  }
+
+  @Get('verification-notes')
+  async listNotes(@Req() req: any, @Query('target_type') tt: string, @Query('target_id') tid: string) {
+    await this.assertAdmin(req.user.sub);
+    return (await this.db.query(`SELECT * FROM verification_notes WHERE target_type=$1 AND target_id=$2 ORDER BY created_at`, [tt, tid])).rows;
+  }
+
+  // Dispute evidence bundle (§10.3): booking + accepted agreement + message history.
+  @Get('disputes/:id')
+  async disputeDetail(@Req() req: any, @Param('id') id: string) {
+    await this.assertAdmin(req.user.sub);
+    const dispute = (await this.db.query(`SELECT d.*, b.booking_code, b.total_amount_kobo, b.status AS booking_status FROM disputes d JOIN bookings b ON b.id=d.booking_id WHERE d.id=$1`, [id])).rows[0];
+    if (!dispute) throw new BadRequestException('not_found');
+    const booking = (await this.db.query(`SELECT * FROM bookings WHERE id=$1`, [dispute.booking_id])).rows[0];
+    const acceptance = (await this.db.query(`SELECT * FROM agreement_acceptances WHERE booking_id=$1 ORDER BY accepted_at DESC LIMIT 1`, [dispute.booking_id])).rows[0] ?? null;
+    const conversations = (await this.db.query(`SELECT * FROM conversations WHERE booking_id=$1`, [dispute.booking_id])).rows;
+    for (const c of conversations) c.messages = (await this.db.query(`SELECT * FROM messages WHERE conversation_id=$1 ORDER BY created_at`, [c.id])).rows;
+    const wallet = (await this.db.query(`SELECT * FROM wallet_entries WHERE booking_id=$1`, [dispute.booking_id])).rows;
+    return { dispute, booking, acceptance, conversations, wallet };
+  }
+
+  // Manual reconciliation (§14.4): force-confirm a stuck pending_payment_confirmation
+  // booking with a written reason (audit-logged). Safety: only from pending state,
+  // only with note; provider proof should be attached as reference when available.
+  @Post('bookings/:id/confirm')
+  async manualConfirm(@Req() req: any, @Param('id') id: string, @Body() b: { note: string; provider_reference?: string }) {
+    await this.assertAdmin(req.user.sub);
+    if (!b.note) throw new BadRequestException('note_required');
+    const client = await this.db.connect();
+    try {
+      await client.query('BEGIN');
+      const bk = (await client.query(`SELECT * FROM bookings WHERE id=$1`, [id])).rows[0];
+      if (!bk || bk.status !== 'pending_payment_confirmation') throw new BadRequestException('not_stuck');
+      await client.query(`UPDATE bookings SET status='confirmed', updated_at=now() WHERE id=$1`, [id]);
+      const prop = (await client.query(`SELECT owner_profile_id FROM properties WHERE id=$1`, [bk.property_id])).rows[0];
+      await client.query(`INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status) VALUES ($1,$2,'credit',$3,'pending') ON CONFLICT DO NOTHING`, [prop.owner_profile_id, id, bk.owner_payout_kobo]);
+      await client.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'booking.manual_confirm','bookings',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
+      await client.query('COMMIT');
+      return { ok: true };
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 }

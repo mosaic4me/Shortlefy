@@ -12,13 +12,19 @@ export class JobsModule implements OnModuleInit {
   async onModuleInit() {
     const conn = redisConnection();
     // Repeatable schedules (BullMQ). In-process workers keep VPS footprint light (§11.3).
-    for (const [name, pattern] of [['payout-release', '*/15 * * * *'], ['reservation-expiry', '* * * * *'], ['balance-dues', '*/30 * * * *'], ['noshow-sweep', '*/30 * * * *']] as const) {
+    for (const [name, pattern] of [['payout-release', '*/15 * * * *'], ['reservation-expiry', '* * * * *'], ['balance-dues', '*/30 * * * *'], ['reminders', '*/10 * * * *'], ['noshow-sweep', '*/30 * * * *']] as const) {
       const q = new Queue(name, { connection: conn });
       await q.add(name, {}, { repeat: { pattern }, removeOnComplete: 100, removeOnFail: 100 });
       new Worker(name, async () => {
         if (name === 'payout-release') await this.jobs.releasePendingPayouts();
         if (name === 'reservation-expiry') await this.jobs.expireReservations();
         if (name === 'balance-dues') await this.jobs.sweepDueBalances();
+        if (name === 'reminders') {
+          await this.jobs.sweepExpiringSoon();
+          await this.jobs.sweepCheckinDay();
+          await this.jobs.sweepBalanceReminders();
+          await this.jobs.sweepReviewNudges();
+        }
         if (name === 'noshow-sweep') await this.jobs.raiseNoShowDisputes();
       }, { connection: conn });
     }

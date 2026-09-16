@@ -13,6 +13,7 @@ class _OState extends ConsumerState<OverviewScreen> {
   Map<String, dynamic>? balances;
   List<dynamic> analytics = [];
   List<dynamic> reviews = [];
+  List<dynamic> pendingStays = [];
   final propCtl = TextEditingController();
   final respCtl = TextEditingController();
   @override void initState() { super.initState(); _load(); }
@@ -21,6 +22,7 @@ class _OState extends ConsumerState<OverviewScreen> {
     try {
       balances = Map<String, dynamic>.from(await api.get('/wallet/balances') as Map);
       analytics = await api.post('/owners/analytics', {}) as List? ?? [];
+      pendingStays = await api.get('/bookings/owner/pending-stays') as List? ?? [];
     } catch (_) {}
     setState(() {});
   }
@@ -39,6 +41,9 @@ class _OState extends ConsumerState<OverviewScreen> {
         const SizedBox(height: 8),
         const Text('Revenue · occupancy · market median (30-day, own-data heuristics)'),
         for (final a in analytics) Text('${a['title']}: ${formatKobo(a['revenue_30d_kobo'] ?? 0)} · occ ${(100 * ((a['occupancy_30d'] ?? 0) as num)).toStringAsFixed(0)}%${a['low_occupancy'] == true ? ' LOW' : ''} · median ${a['market_median_kobo'] != null ? formatKobo(a['market_median_kobo']) : '—'}'),
+        const SizedBox(height: 8),
+        const Text('Pending stays (reserved + confirmed, by check-in)'),
+        for (final s in pendingStays) Text('${s['booking_code']} · in ${s['check_in_date']} · ${s['status']}'),
         const SizedBox(height: 8),
         const Text('Reviews — respond to guests'),
         Row(children: [Expanded(child: TextField(controller: propCtl, decoration: const InputDecoration(hintText: 'Property ID'))), IconButton(icon: const Icon(Icons.refresh), onPressed: _loadReviews)]),

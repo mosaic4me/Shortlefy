@@ -36,8 +36,20 @@ export class PaystackService {
     return j?.data?.recipient_code ?? null;
   }
 
-  async initiateTransfer(amountKobo: number, recipientCode: string, reference: string): Promise<{ transfer_code: string; stub: boolean }> {
-    if (!this.configured) return { transfer_code: `stub_transfer_${reference}`, stub: true };
+  // Guest refund against the original charge reference (dispute resolution).
+  // Stub-gated on PAYSTACK_SECRET_KEY: without it returns stub and the ledger
+  // reversal stands as the system of record until the operator refunds manually.
+  async refundPayment(transactionReference: string, amountKobo?: number): Promise<{ ok: boolean; stub: boolean }> {
+    if (!this.configured) return { ok: false, stub: true };
+    const res = await fetch('https://api.paystack.co/refund', {
+      method: 'POST', headers: { Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transaction: transactionReference, ...(amountKobo ? { amount: amountKobo } : {}) }),
+    });
+    if (!res.ok) throw new Error('paystack_refund_failed');
+    return { ok: true, stub: false };
+  }
+
+  async initiateTransfer(amountKobo: number, recipientCode: string, reference: string): Promise<{ transfer_code: string; stub: boolean }> {    if (!this.configured) return { transfer_code: `stub_transfer_${reference}`, stub: true };
     const res = await fetch('https://api.paystack.co/transfer', {
       method: 'POST', headers: { Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ source: 'balance', amount: amountKobo, recipient: recipientCode, reference }),

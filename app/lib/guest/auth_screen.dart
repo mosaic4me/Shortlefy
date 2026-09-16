@@ -1,0 +1,71 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shortlefy_ui/shortlefy_ui.dart';
+import '../core/providers.dart';
+
+// Auth (§7.1): phone + OTP (primary), email/password, signup with NDPA consent.
+// On success the session token is stored and the API client is authorized.
+class AuthScreen extends ConsumerStatefulWidget {
+  const AuthScreen({super.key});
+  @override ConsumerState<AuthScreen> createState() => _AuthState();
+}
+
+class _AuthState extends ConsumerState<AuthScreen> {
+  final phoneCtl = TextEditingController();
+  final otpCtl = TextEditingController();
+  final emailCtl = TextEditingController();
+  final passCtl = TextEditingController();
+  final nameCtl = TextEditingController();
+  bool ndpa = false;
+  bool otpSent = false;
+  String err = '';
+
+  void _authed(String token) {
+    ref.read(apiProvider).token = token;
+    ref.read(sessionProvider.notifier).state = token;
+  }
+
+  Future<void> _requestOtp() async {
+    try {
+      final api = ref.read(apiProvider);
+      await api.post('/auth/signup', {'phone_number': phoneCtl.text, 'full_name': nameCtl.text.isEmpty ? 'Guest' : nameCtl.text, 'ndpa_consent': ndpa});
+      await api.post('/auth/otp/request', {'phone_number': phoneCtl.text});
+      setState(() { otpSent = true; err = ''; });
+    } catch (e) { setState(() => err = '$e'); }
+  }
+
+  Future<void> _verifyOtp() async {
+    try {
+      final r = await ref.read(apiProvider).post('/auth/otp/verify', {'phone_number': phoneCtl.text, 'code': otpCtl.text});
+      _authed(r['access_token']);
+    } catch (e) { setState(() => err = '$e'); }
+  }
+
+  Future<void> _emailLogin() async {
+    try {
+      final r = await ref.read(apiProvider).post('/auth/login', {'email': emailCtl.text, 'password': passCtl.text});
+      _authed(r['access_token']);
+    } catch (e) { setState(() => err = '$e'); }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Welcome to Shortlefy', style: ShortlefyType.titleSerif(context, size: 22))),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
+        if (err.isNotEmpty) Text(err, style: const TextStyle(color: ShortlefyColors.alertTerracotta)),
+        const Text('Phone + OTP'),
+        TextField(controller: nameCtl, decoration: const InputDecoration(hintText: 'Full name')),
+        TextField(controller: phoneCtl, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: '+234 ...')),
+        CheckboxListTile(value: ndpa, onChanged: (v) => setState(() => ndpa = v ?? false), title: const Text('I consent to ID-document storage (NDPA)')),
+        ShortlefyButton(label: 'Send code', onPressed: _requestOtp),
+        if (otpSent) Row(children: [Expanded(child: TextField(controller: otpCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: '6-digit code'))), IconButton(icon: const Icon(Icons.arrow_forward), onPressed: _verifyOtp)]),
+        const Divider(),
+        const Text('Email login'),
+        TextField(controller: emailCtl, decoration: const InputDecoration(hintText: 'Email')),
+        TextField(controller: passCtl, obscureText: true, decoration: const InputDecoration(hintText: 'Password')),
+        ShortlefyButton(label: 'Log in', onPressed: _emailLogin, primary: false),
+      ]),
+    );
+  }
+}

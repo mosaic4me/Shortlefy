@@ -20,6 +20,8 @@ class ShortlefyApp extends ConsumerWidget {
   const ShortlefyApp({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Browsing is open pre-login (§7.1: verification gates first payment, not browsing).
+    // Profile surfaces AuthScreen when logged out; login stores the session token.
     final role = ref.watch(roleProvider);
     return MaterialApp(
       title: 'Shortlefy',
