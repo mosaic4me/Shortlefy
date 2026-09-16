@@ -27,11 +27,13 @@ class _TState extends ConsumerState<TripsScreen> {
   Future<void> _stayDetails(Map<String, dynamic> t) async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     final d = Map<String, dynamic>.from(await api.get("/properties/${t['property_id']}?for_booking=confirmed"));
+    Map<String, dynamic> cfg = {};
+    try { cfg = Map<String, dynamic>.from(await api.get('/collections/public-config')); } catch (_) {}
     if (!mounted) return;
     final rules = ((d['agreement']?['house_rules'] as List?) ?? []).map((r) => r['label'] ?? r['code'] ?? '').join(', ');
     showDialog(context: context, builder: (ctx) => AlertDialog(
       title: Text(d['title'] ?? ''),
-      content: Text('Address: ${d['address_line'] ?? ''}\nCheck-in ${d['agreement']?['check_in_time']} · out ${d['agreement']?['check_out_time']}\nRules: $rules'),
+      content: Text('Address: ${d['address_line'] ?? ''}\nCheck-in ${d['agreement']?['check_in_time']} · out ${d['agreement']?['check_out_time']}\nRules: $rules\nEmergency: ${cfg['emergency_contact'] ?? '—'}\nSupport: ${cfg['support_contact'] ?? '—'}'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
     ));
   }

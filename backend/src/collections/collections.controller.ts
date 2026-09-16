@@ -8,9 +8,19 @@ import { PG_POOL } from '../database/database.module';
 export class CollectionsController {
   constructor(@Inject(PG_POOL) private db: Pool) {}
 
+  // Public operational config (support + emergency contacts for stay screens).
+  // Only whitelisted non-sensitive keys ever leave the server.
+  @Get('public-config')
+  async publicConfig() {
+    const { rows } = await this.db.query(
+      `SELECT key, value FROM platform_config WHERE key IN ('emergency_contact','support_contact')`);
+    const out: any = {};
+    for (const r of rows) out[r.key] = r.value;
+    return out;
+  }
+
   @Get()
-  async list() {
-    const cols = (await this.db.query(`SELECT * FROM curated_collections WHERE is_active=true ORDER BY display_order`)).rows;
+  async list() {    const cols = (await this.db.query(`SELECT * FROM curated_collections WHERE is_active=true ORDER BY display_order`)).rows;
     for (const c of cols) {
       c.properties = (await this.db.query(
         `SELECT p.id, p.title, p.base_nightly_rate_kobo, p.average_rating, p.review_count, l.neighborhood,

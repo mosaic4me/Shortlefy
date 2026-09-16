@@ -15,6 +15,7 @@ class _OState extends ConsumerState<OverviewScreen> {
   List<dynamic> reviews = [];
   List<dynamic> pendingStays = [];
   List<dynamic> notes = [];
+  final thresholdCtl = TextEditingController(text: '0.4');
   final propCtl = TextEditingController();
   final respCtl = TextEditingController();
   @override void initState() { super.initState(); _load(); }
@@ -22,7 +23,7 @@ class _OState extends ConsumerState<OverviewScreen> {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
       balances = Map<String, dynamic>.from(await api.get('/wallet/balances') as Map);
-      analytics = await api.post('/owners/analytics', {}) as List? ?? [];
+      analytics = await api.post('/owners/analytics', {'occupancy_threshold': double.tryParse(thresholdCtl.text) ?? 0.4}) as List? ?? [];
       pendingStays = await api.get('/bookings/owner/pending-stays') as List? ?? [];
       try { notes = await api.post('/owners/notes', {}) as List? ?? []; } catch (_) { notes = []; }
     } catch (_) {}
@@ -48,6 +49,14 @@ class _OState extends ConsumerState<OverviewScreen> {
         for (final n in notes) ListTile(title: Text(n['body'] ?? ''), subtitle: Text('${n['target_type']} · ${n['created_at']}')),
         const SizedBox(height: 8),
         const Text('Pending stays (reserved + confirmed, by check-in)'),
+        Builder(builder: (_) {
+          final today = DateTime.now().toIso8601String().slice(0, 10);
+          final tin = pendingStays.where((s) => '${s['check_in_date']}'.startsWith(today)).toList();
+          final tout = pendingStays.where((s) => '${s['check_out_date']}'.startsWith(today)).toList();
+          return Text("Today: ${tin.length} check-ins · ${tout.length} check-outs");
+        }),
+        Row(children: [Expanded(child: TextField(controller: thresholdCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Low-occupancy threshold (0-1)'))),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _load)]),
         for (final s in pendingStays) Text('${s['booking_code']} · in ${s['check_in_date']} · ${s['status']}'),
         const SizedBox(height: 8),
         const Text('Reviews — respond to guests'),

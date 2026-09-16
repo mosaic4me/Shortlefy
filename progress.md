@@ -4,9 +4,10 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 15):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 99/99 pass. Migrations 002→010 ship in migrate script — still NOT run against live PG.
-Session-15 changes are server-side (+ receipt formatting in Trips).
+**Verified baseline (2026-09-16, session 16):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 104/104 pass. Migrations 002→010 ship in migrate script — still NOT run against live PG.
+Flutter SDK still NOT installed — session-16 Dart (preview, polling+success, SLA age,
+override form, KPI display, today filter, emergency line, maps doc) authored, NOT analyzed.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -151,6 +152,12 @@ Session-15 changes are server-side (+ receipt formatting in Trips).
 - [x] Webhook retries collapse: only the delivery that flips the booking confirms/notifies/credits-once
 - [x] Transfer success/fail transition once each; failure re-credits once; dispute double-resolve blocked (`already_resolved`); withdraw key race returns winner; sweep + approve/decline collapse on decided rows
 - [x] 5 session-15 contracts pass (renamed session14 file: single-seeding, FIFO, race guards, dispatch/heal)
+## Session 16 — PRD re-review round 2 (verified)
+- [x] Party-guarded booking detail (real webhook polling in checkout + restrained gold-check success)
+- [x] Promotional commission overrides (bounded, audit-logged) + admin UI; bank resolution + notes inline in verification queue
+- [x] KPI analytics completed to §17: take rate, payout reliability, owner activation, repeat rate, avg score, verification hours + admin display
+- [x] Whitelisted public config + emergency/support seed; stay-details emergency line; guest-exact preview for owners; SLA age timers; today check-in/out counts; Mapbox fallback documented
+- [x] 5 session-16 tests pass
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

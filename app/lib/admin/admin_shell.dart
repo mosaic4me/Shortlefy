@@ -110,12 +110,22 @@ class _AState extends ConsumerState<AdminShell> {
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
     ));
   }
-
-  Future<void> _reconcile(String bookingId) async {    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+  Future<void> _reconcile(String bookingId) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
       await api.post('/admin/bookings/$bookingId/confirm', {'note': 'Manual confirm from console: ${resolutionCtl.text}'});
       _load(1);
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
+  // Queue age in hours for the 48h SLA timer (§10.1).
+  String _ageH(dynamic createdAt) {
+    try {
+      final dt = DateTime.parse('$createdAt');
+      return DateTime.now().difference(dt).inHours.toString();
+    } catch (_) {
+      return '?';
+    }
   }
 
   @override void initState() { super.initState(); _load(0); }
@@ -142,7 +152,9 @@ class _AState extends ConsumerState<AdminShell> {
           if (i == 0) ...[
             TextField(controller: reasonCtl, decoration: const InputDecoration(hintText: 'Rejection reason (required to reject)')),
             const Text('Owners'),
-            for (final o in owners) ListTile(title: Text(o['business_name'] ?? o['full_name'] ?? ''), subtitle: Text(o['id']),
+            for (final o in owners) ListTile(
+              title: Text(o['business_name'] ?? o['full_name'] ?? ''),
+              subtitle: Text('${_ageH(o['created_at'])}h in queue · banks: ${(o['banks'] as List? ?? []).map((b) => "${b['bank_name']} ${b['resolved_account_name']} ${b['is_verified'] == true ? '✓' : '✗'}").join('; ')}'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(icon: const Icon(Icons.note_add), onPressed: () => _notes('owner', o['id'])),
                 IconButton(icon: const Icon(Icons.check), onPressed: () => _decide('owner', o['id'], true)),
@@ -180,9 +192,17 @@ class _AState extends ConsumerState<AdminShell> {
                 await api.post('/admin/config', {'key': keyCtl.text, 'value': num.tryParse(valCtl.text) ?? valCtl.text});
                 _load(3);
               })]),
+            const Text('Promotional commission override (owner_profile_id + %)'),
+            Row(children: [Expanded(child: TextField(controller: userQCtl, decoration: const InputDecoration(hintText: 'owner_profile_id'))),
+              IconButton(icon: const Icon(Icons.percent), onPressed: () async {
+                final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                await api.post('/admin/commission-override', {'owner_profile_id': userQCtl.text, 'commission_percentage': num.tryParse(valCtl.text) ?? 0});
+                _load(3);
+              })]),
           ],
           if (i == 4) ...[
             Text('GMV ${analytics?['gmv_kobo']} · active ${analytics?['active_properties']} · bookings ${analytics?['bookings']} · dispute rate ${analytics?['dispute_rate']}'),
+            Text('Take ${analytics?['take_rate']} · payout reliability ${analytics?['payout_reliability']} · activation ${analytics?['owner_activation_rate']} · repeat ${analytics?['repeat_guest_rate']} · score ${analytics?['avg_review_score']} · verify ${analytics?['avg_verification_hours']}h'),
             FutureBuilder(future: _timeseries(), builder: (ctx, snap) => Column(children: [
               for (final d in series) Text('${d['day']}: ${d['bookings']} bookings · GMV ${d['gmv_kobo']}'),
             ])),

@@ -20,7 +20,9 @@ INSERT INTO platform_config (key, value) VALUES
 ('default_commission_percentage', '12'),
 ('default_service_fee_percentage', '5'),
 ('default_payout_delay_hours', '24'),
-('default_reservation_hold_minutes', '120')
+('default_reservation_hold_minutes', '120'),
+('emergency_contact', '"Shortlefy Safety: 0700-SHORTLEFY (0700-746-783539)"'),
+('support_contact', '"support@shortlefy.ng"')
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO curated_collections (title, subtitle, display_order) VALUES

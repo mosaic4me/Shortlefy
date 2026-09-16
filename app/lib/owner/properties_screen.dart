@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
+import '../guest/property_detail_screen.dart';
 
 // Properties (§8.3/8.4): status chips + 7-step wizard (each step PATCHes draft).
 // Submission enforces >=8 photos + agreement server-side; duplicate/pause/archive live.
@@ -259,6 +260,10 @@ class _PState extends ConsumerState<PropertiesScreen> {
         const Divider(),
         const Text('Step 7 — Submit for verification (needs ≥8 photos + agreement)'),
         ShortlefyButton(label: 'Upload ownership proof (title/tenancy/mgmt doc photo)', onPressed: _uploadProof, primary: false),
+        ShortlefyButton(label: 'Preview as guest', onPressed: () {
+          if (propCtl.text.isEmpty) return;
+          Navigator.push(context, MaterialPageRoute(builder: (_) => PropertyDetailScreen(id: propCtl.text)));
+        }, primary: false),
         ShortlefyButton(label: 'Submit', onPressed: _submit),
         const Divider(),
         const Text('Team access (v1.5): scoped co-managers per property'),

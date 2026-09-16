@@ -230,6 +230,20 @@ export class BookingsController {
     return { bookings, blocks };
   }
 
+  // Single booking detail for polling/receipts (§7.4 confirming state, §7.5 trips).
+  // Party-only: guest, listing owner, or co-manager with any scope.
+  @Get(':id')
+  async detail(@Req() req: any, @Param('id') id: string) {
+    const bk = (await this.db.query(`SELECT b.*, p.owner_profile_id FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [id])).rows[0];
+    if (!bk) throw new BadRequestException('not_found');
+    const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    const mgr = owner ? null : (await this.db.query(`SELECT 1 FROM property_managers pm JOIN users u ON u.id=pm.user_id WHERE pm.property_id=$1 AND u.id=$2`, [bk.property_id, req.user.sub])).rows[0];
+    if (bk.guest_id !== req.user.sub && (!owner || owner.id !== bk.owner_profile_id) && !mgr) throw new ForbiddenException('not_party');
+    const { owner_profile_id: _op, ...safe } = bk;
+    void _op;
+    return safe;
+  }
+
   @Get('mine/upcoming')
   async mine(@Req() req: any) {    const { rows } = await this.db.query(`SELECT * FROM bookings WHERE guest_id=$1 ORDER BY check_in_date`, [req.user.sub]);
     return rows;

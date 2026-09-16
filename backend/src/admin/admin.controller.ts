@@ -29,6 +29,11 @@ export class AdminController {
   @Get('verification-queue')
   async queue(@Req() req: any) {    await this.assertAdmin(req.user.sub);
     const owners = (await this.db.query(`SELECT op.*, u.full_name, u.phone_number, u.identity_status FROM owner_profiles op JOIN users u ON u.id=op.user_id WHERE op.onboarding_status='pending_review' ORDER BY op.created_at`)).rows;
+    for (const o of owners) {
+      // Bank resolution result inline (§15.1: account name must match ID/business name).
+      o.banks = (await this.db.query(`SELECT bank_name, account_number, resolved_account_name, is_verified, is_default FROM owner_bank_accounts WHERE owner_profile_id=$1`, [o.id])).rows;
+      o.notes = (await this.db.query(`SELECT body, created_at FROM verification_notes WHERE target_type='owner' AND target_id=$1 ORDER BY created_at DESC LIMIT 5`, [o.id])).rows;
+    }
     const props = (await this.db.query(`SELECT p.*, u.full_name AS owner_name FROM properties p JOIN owner_profiles op ON op.id=p.owner_profile_id JOIN users u ON u.id=op.user_id WHERE p.status='pending_review' ORDER BY p.created_at`)).rows;
     return { owners, properties: props, sla_hours: 48 };
   }
@@ -167,6 +172,25 @@ export class AdminController {
     return (await this.db.query(`SELECT * FROM platform_config`)).rows;
   }
 
+  // Promotional commission overrides (§10.4/§13: e.g. 0% for first N bookings).
+  @Post('commission-override')
+  async setOverride(@Req() req: any, @Body() b: { owner_profile_id: string; commission_percentage: number; reason?: string; expires_at?: string }) {
+    await this.assertAdmin(req.user.sub);
+    if (!(+b.commission_percentage >= 0 && +b.commission_percentage <= 100)) throw new BadRequestException('pct_0_100');
+    const { rows } = await this.db.query(
+      `INSERT INTO owner_commission_overrides (owner_profile_id, commission_percentage, reason, expires_at)
+       VALUES ($1,$2,$3,$4) ON CONFLICT (owner_profile_id) DO UPDATE SET commission_percentage=EXCLUDED.commission_percentage, reason=EXCLUDED.reason, expires_at=EXCLUDED.expires_at RETURNING *`,
+      [b.owner_profile_id, +b.commission_percentage, b.reason ?? null, b.expires_at ?? null]);
+    await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'commission.override','owner_commission_overrides',$2,$3)`, [req.user.sub, b.owner_profile_id, JSON.stringify(b)]);
+    return rows[0];
+  }
+
+  @Get('commission-overrides')
+  async listOverrides(@Req() req: any) {
+    await this.assertAdmin(req.user.sub);
+    return (await this.db.query(`SELECT o.*, u.full_name FROM owner_commission_overrides o JOIN owner_profiles op ON op.id=o.owner_profile_id JOIN users u ON u.id=op.user_id`)).rows;
+  }
+
   @Post('config')
   async setConfig(@Req() req: any, @Body() b: { key: string; value: any }) {
     await this.assertAdmin(req.user.sub);
@@ -183,7 +207,24 @@ export class AdminController {
     const repeat = (await this.db.query(
       `SELECT COUNT(*) c FROM (SELECT guest_id FROM bookings WHERE status IN ('confirmed','checked_in','completed') GROUP BY guest_id HAVING COUNT(*) > 1) r`)).rows[0];
     const avgScore = (await this.db.query(`SELECT COALESCE(AVG(overall_rating),0)::float s FROM reviews`)).rows[0];
-    return { gmv_kobo: Number(gmv.s), active_properties: +active.c, disputes: +disputes.c, bookings: +bookings.c, dispute_rate: +bookings.c ? +disputes.c / +bookings.c : 0, repeat_guest_rate: +bookings.c ? +repeat.c / +bookings.c : 0, avg_review_score: +avgScore.s };
+    // Take rate (§17): (commission + service fee) / GMV, all in kobo integers.
+    const take = (await this.db.query(
+      `SELECT COALESCE(SUM(commission_kobo + service_fee_kobo),0)::bigint t, COALESCE(SUM(total_amount_kobo),0)::bigint g
+       FROM bookings WHERE status IN ('confirmed','checked_in','completed')`)).rows[0];
+    // Payout reliability: first-attempt successful withdrawals / all withdrawals.
+    const payout = (await this.db.query(
+      `SELECT COUNT(*) FILTER (WHERE status='success')::int s, COUNT(*)::int t FROM withdrawals`)).rows[0];
+    // Owner activation: approved owners with ≥1 active property / all approved owners.
+    const activation = (await this.db.query(
+      `SELECT COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM properties p WHERE p.owner_profile_id=op.id AND p.status='active'))::int a,
+              COUNT(*)::int t FROM owner_profiles op WHERE op.onboarding_status='approved'`)).rows[0];
+    // Avg verification time from audit trail (submit → decision).
+    const vtime = (await this.db.query(
+      `SELECT COALESCE(AVG(EXTRACT(EPOCH FROM a.created_at - p.created_at))/3600,0)::float h FROM admin_audit_log a
+       JOIN properties p ON p.id=a.target_id WHERE a.action IN ('property.approve','property.reject') AND a.target_table='properties'`)).rows[0];
+    return { gmv_kobo: Number(gmv.s), active_properties: +active.c, disputes: +disputes.c, bookings: +bookings.c, dispute_rate: +bookings.c ? +disputes.c / +bookings.c : 0, repeat_guest_rate: +bookings.c ? +repeat.c / +bookings.c : 0, avg_review_score: +avgScore.s,
+      take_rate: +take.g ? +take.t / +take.g : 0, payout_reliability: +payout.t ? +payout.s / +payout.t : 0,
+      owner_activation_rate: +activation.t ? +activation.a / +activation.t : 0, avg_verification_hours: +vtime.h };
   }
 
   // 30-day GMV/bookings timeseries (platform analytics dashboard, §10.5).

@@ -44,12 +44,22 @@ class _CState extends ConsumerState<CheckoutScreen> {
       await api.post("/bookings/${b['id']}/accept-agreement", {});
       final pay = await api.post("/bookings/${b['id']}/pay", {'provider': provider});
       setState(() { bookingId = b['id']; phase = 'confirming'; });
-      // Poll booking status until webhook confirms (client callback never trusted alone).
-      for (var i = 0; i < 20; i++) {
+      // Poll the SERVER booking state until the webhook confirms (§7.4/§14.1:
+      // client callback alone never counts). Restrained success: gold check, no confetti.
+      for (var i = 0; i < 40; i++) {
         await Future.delayed(const Duration(seconds: 3));
         // ignore: use_build_context_synchronously
         if (!mounted) return;
-        setState(() => phase = 'confirming (${pay['stub'] == true ? 'stub checkout' : 'hosted checkout'}): ${pay['authorization_url'] ?? pay['checkout_url'] ?? ''}');
+        try {
+          final cur = Map<String, dynamic>.from(await api.get("/bookings/${b['id']}"));
+          if (cur['status'] == 'confirmed' || cur['status'] == 'checked_in') {
+            setState(() => phase = 'confirmed');
+            return;
+          }
+          setState(() => phase = 'confirming… (${cur['status']})');
+        } catch (_) {
+          setState(() => phase = 'confirming… (${pay['stub'] == true ? 'stub checkout' : 'hosted checkout'})');
+        }
       }
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
@@ -76,8 +86,9 @@ class _CState extends ConsumerState<CheckoutScreen> {
           Text(_policyText(widget.property['cancellation_policy'] ?? 'moderate')),
           DropdownButton<String>(value: provider, items: const [DropdownMenuItem(value: 'paystack', child: Text('Paystack')), DropdownMenuItem(value: 'monnify', child: Text('Monnify'))], onChanged: (v) => setState(() => provider = v!)),
           const SizedBox(height: 12),
-          ShortlefyButton(label: phase == 'review' ? 'Pay now' : 'Confirming your payment…', onPressed: phase == 'review' ? _reserve : null),
+          ShortlefyButton(label: phase == 'review' ? 'Pay now' : phase == 'confirmed' ? 'Confirmed ✓' : 'Confirming your payment…', onPressed: phase == 'review' ? _reserve : null),
           if (bookingId != null) Text('Booking $bookingId — $phase'),
+          if (phase == 'confirmed') const Icon(Icons.check_circle, color: ShortlefyColors.verifiedGreen, size: 64),
         ]),
       ),
     );
