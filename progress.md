@@ -4,11 +4,10 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 10):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 73/73 pass. Migrations 002→009 ship in migrate script — still NOT run against live PG.
-Flutter SDK still NOT installed — session-10 Dart (trips tabs, deposit quote, pay-balance,
-password change, audit/featured tabs, unified calendar) authored, NOT analyzed.
-New dep: `fastify-raw-body` (signature hardening).
+**Verified baseline (2026-09-16, session 11):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 78/78 pass. Migrations 002→009 ship in migrate script — still NOT run against live PG.
+Flutter SDK still NOT installed — session-11 Dart (amenities picker, iCal import, forecast,
+policy text, timeseries, team section) authored, NOT analyzed.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -123,6 +122,12 @@ New dep: `fastify-raw-body` (signature hardening).
 - [x] Back-to-draft, unified owner calendar feed (+ ALL mode in calendar UI), audit-log list (+ admin UI), password change (+ profile UI)
 - [x] PATCH cross-field guards (max≥min, balance window 1–30); Trips status tabs
 - [x] 6 session-10 tests pass
+## Session 11 — management depth (verified)
+- [x] Team enforcement: calendar ops accept `calendar_only` co-managers; listing/money mutations stay owner-full (`insufficient_scope`)
+- [x] Media reorder + cover endpoint (wizard step 4 complete); amenity taxonomy directory + wizard multi-select UI
+- [x] Search sort (price asc/desc, rating) with featured-first preserved; wallet payout forecast (+ UI); admin 30d timeseries (+ UI)
+- [x] Message templates module: confirmation/payout/balance emails + 160-char SMS builders (send paths still key-gated)
+- [x] 5 session-11 tests pass
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

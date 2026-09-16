@@ -29,6 +29,8 @@ class _PState extends ConsumerState<PropertiesScreen> {
   final teamPhone = TextEditingController();
   String teamScope = 'calendar_only';
   List<dynamic> team = [];
+  List<dynamic> taxonomy = [];
+  final Set<int> pickedAmenities = {};
   String? locId;
   List<dynamic> locations = [];
   String fType = 'apartment';
@@ -78,6 +80,13 @@ class _PState extends ConsumerState<PropertiesScreen> {
   Future<void> _loadTeam() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try { team = await api.post('/owners/team/list', {'property_id': propCtl.text}) as List? ?? []; } catch (_) { team = []; }
+    setState(() {});
+  }
+
+  Future<void> _loadTaxonomy() async {
+    if (taxonomy.isNotEmpty) return;
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try { taxonomy = await api.get('/properties/amenities') as List? ?? []; } catch (_) {}
     setState(() {});
   }
 
@@ -145,6 +154,19 @@ class _PState extends ConsumerState<PropertiesScreen> {
         Row(children: [Expanded(child: TextField(controller: fLat, decoration: const InputDecoration(labelText: 'Lat'))), Expanded(child: TextField(controller: fLng, decoration: const InputDecoration(labelText: 'Lng')))]),
         Row(children: [Expanded(child: TextField(controller: fGuests, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max guests'))), Expanded(child: TextField(controller: fRate, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '₦/night')))]),
         ShortlefyButton(label: 'Create draft', onPressed: _createFull),
+        const Divider(),
+        const Text('Step 3 — Amenities (§7.6 taxonomy)'),
+        FutureBuilder(future: _loadTaxonomy(), builder: (ctx, snap) => Column(children: [
+          for (final a in taxonomy)
+            CheckboxListTile(value: pickedAmenities.contains(a['id']),
+              onChanged: (v) => setState(() { if (v == true) { pickedAmenities.add(a['id']); } else { pickedAmenities.remove(a['id']); } }),
+              title: Text('${a['label']} (${a['category']})')),
+          ShortlefyButton(label: 'Save amenities', onPressed: () async {
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            await api.post('/properties/${propCtl.text}/amenities', {'amenity_ids': pickedAmenities.toList()});
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Amenities saved.')));
+          }, primary: false),
+        ])),
         const Divider(),
         const Text('Step 6 — Agreement (structured, versioned)'),
         Row(children: [Expanded(child: TextField(controller: fIn, decoration: const InputDecoration(labelText: 'Check-in HH:MM'))), Expanded(child: TextField(controller: fOut, decoration: const InputDecoration(labelText: 'Check-out HH:MM')))]),

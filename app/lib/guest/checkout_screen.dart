@@ -22,6 +22,12 @@ class _CState extends ConsumerState<CheckoutScreen> {
   String provider = 'paystack';
   Map<String, dynamic>? quote;
 
+  static String _policyText(String p) => switch (p) {
+        'flexible' => 'Flexible: full refund up to 24h before check-in.',
+        'firm' => 'Firm: 50% refund up to 14 days before check-in; nothing after.',
+        _ => 'Moderate: full refund up to 5 days before check-in; 50% after.',
+      };
+
   Future<void> _reserve() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
@@ -57,6 +63,7 @@ class _CState extends ConsumerState<CheckoutScreen> {
                   ? 'Due now (deposit): ${formatKobo(quote!['deposit_amount_kobo'] ?? 0)}\nBalance auto-charges before ${quote!['balance_due_at'] ?? ''}\nTotal: ${formatKobo(quote!['total_amount_kobo'] ?? 0)}'
                   : 'Due now (full): ${formatKobo(quote!['total_amount_kobo'] ?? 0)}'))),
           Text('Guests: ${widget.guests} · ${widget.checkIn} → ${widget.checkOut}'),
+          Text(_policyText(widget.property['cancellation_policy'] ?? 'moderate')),
           DropdownButton<String>(value: provider, items: const [DropdownMenuItem(value: 'paystack', child: Text('Paystack')), DropdownMenuItem(value: 'monnify', child: Text('Monnify'))], onChanged: (v) => setState(() => provider = v!)),
           const SizedBox(height: 12),
           ShortlefyButton(label: phase == 'review' ? 'Pay now' : 'Confirming your payment…', onPressed: phase == 'review' ? _reserve : null),

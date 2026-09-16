@@ -44,6 +44,16 @@ export class WalletController {
     return rows;
   }
 
+  // Payout forecast: pending credits with their release timestamps (owner plans cash flow).
+  @Get('forecast')
+  async forecast(@Req() req: any) {
+    const o = await this.ownerOf(req.user.sub);
+    return (await this.db.query(
+      `SELECT we.amount_kobo, we.available_at, b.booking_code, b.check_in_date FROM wallet_entries we
+       LEFT JOIN bookings b ON b.id=we.booking_id
+       WHERE we.owner_profile_id=$1 AND we.status='pending' AND we.entry_type='credit' ORDER BY we.available_at`, [o.id])).rows;
+  }
+
   // Revenue export (§8.5): per-booking CSV download of the ledger.
   @Get('export.csv')
   async exportCsv(@Req() req: any) {

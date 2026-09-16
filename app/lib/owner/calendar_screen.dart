@@ -13,6 +13,7 @@ class _CState extends ConsumerState<CalendarScreen> {
   List<dynamic> blocked = [];
   final fromCtl = TextEditingController(text: '2026-10-01');
   final toCtl = TextEditingController(text: '2026-11-01');
+  final icsCtl = TextEditingController();
   Future<void> _load() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     if (propCtl.text.trim().toUpperCase() == 'ALL') {
@@ -35,6 +36,15 @@ class _CState extends ConsumerState<CalendarScreen> {
         TextField(controller: propCtl, decoration: const InputDecoration(labelText: 'Property ID (or ALL)')),
         Row(children: [Expanded(child: TextField(controller: fromCtl, decoration: const InputDecoration(labelText: 'From'))), Expanded(child: TextField(controller: toCtl, decoration: const InputDecoration(labelText: 'To')))]),
         Row(children: [ElevatedButton(onPressed: _load, child: const Text('Load')), const SizedBox(width: 8), ElevatedButton(onPressed: _block, child: const Text('Block dates'))]),
+        Row(children: [Expanded(child: TextField(controller: icsCtl, decoration: const InputDecoration(hintText: 'Paste external iCal feed to import blocks'))),
+          IconButton(icon: const Icon(Icons.download), onPressed: () async {
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            try {
+              final r = await api.post('/properties/${propCtl.text}/calendar-import', {'ics': icsCtl.text});
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported ${r['imported']} ranges.')));
+              _load();
+            } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+          })]),
         for (final b in blocked)
           ListTile(title: Text('${b['s']} → ${b['e']} (${b['kind'] ?? ''})${b['title'] != null ? ' · ${b['title']}' : ''}'),
             trailing: (b['kind'] == 'block' && b['id'] != null) ? IconButton(icon: const Icon(Icons.delete), onPressed: () async {

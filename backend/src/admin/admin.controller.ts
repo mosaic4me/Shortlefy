@@ -140,13 +140,22 @@ export class AdminController {
   }
 
   @Get('analytics')
-  async analytics(@Req() req: any) {
-    await this.assertAdmin(req.user.sub);
+  async analytics(@Req() req: any) {    await this.assertAdmin(req.user.sub);
     const gmv = (await this.db.query(`SELECT COALESCE(SUM(total_amount_kobo),0)::bigint s FROM bookings WHERE status IN ('confirmed','checked_in','completed')`)).rows[0];
     const active = (await this.db.query(`SELECT COUNT(*) c FROM properties WHERE status='active'`)).rows[0];
     const disputes = (await this.db.query(`SELECT COUNT(*) c FROM disputes`)).rows[0];
     const bookings = (await this.db.query(`SELECT COUNT(*) c FROM bookings`)).rows[0];
     return { gmv_kobo: Number(gmv.s), active_properties: +active.c, disputes: +disputes.c, bookings: +bookings.c, dispute_rate: +bookings.c ? +disputes.c / +bookings.c : 0 };
+  }
+
+  // 30-day GMV/bookings timeseries (platform analytics dashboard, §10.5).
+  @Get('timeseries')
+  async timeseries(@Req() req: any) {
+    await this.assertAdmin(req.user.sub);
+    return (await this.db.query(
+      `SELECT CURRENT_DATE - s.a AS day, COUNT(b.id)::int AS bookings, COALESCE(SUM(CASE WHEN b.status IN ('confirmed','checked_in','completed') THEN b.total_amount_kobo ELSE 0 END),0)::bigint AS gmv_kobo
+       FROM generate_series(0,29) s(a) LEFT JOIN bookings b ON b.created_at::date = CURRENT_DATE - s.a
+       GROUP BY 1 ORDER BY 1`)).rows;
   }
 
   @Get('users')

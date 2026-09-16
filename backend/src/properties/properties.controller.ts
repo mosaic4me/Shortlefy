@@ -23,6 +23,8 @@ export class PropertiesController {
     if (q.instant_only === 'true') where += ` AND p.booking_mode='instant'`;
     if (q.city) { params.push(`%${q.city}%`); where += ` AND l.city ILIKE $${params.length}`; }
     if (q.neighborhood) { params.push(`%${q.neighborhood}%`); where += ` AND l.neighborhood ILIKE $${params.length}`; }
+    // Sort: featured-first always (paid placement surface, §13), then chosen key.
+    const sortKey = q.sort === 'price_asc' ? 'p.base_nightly_rate_kobo ASC' : q.sort === 'price_desc' ? 'p.base_nightly_rate_kobo DESC' : 'p.average_rating DESC, p.review_count DESC';
     // Date-aware search: enforce min/max nights + advance notice, and exclude
     // properties with overlapping blocking bookings or owner blocks (§8.4: calendar
     // is derived live from bookings, never manually toggled for booked dates).
@@ -46,7 +48,7 @@ export class PropertiesController {
         (SELECT url FROM property_media m WHERE m.property_id=p.id ORDER BY display_order LIMIT 1) AS first_photo
        FROM properties p JOIN locations l ON l.id=p.location_id WHERE ${where}
        ORDER BY (CASE WHEN EXISTS (SELECT 1 FROM curated_collection_properties c WHERE c.property_id=p.id) THEN 0 ELSE 1 END),
-        p.average_rating DESC, p.review_count DESC LIMIT 50`, params);
+        ${sortKey} LIMIT 50`, params);
     // Exact address NEVER exposed pre-booking: approximate payload only (§7.3).
     return rows.map((r) => ({ ...r, address_line: undefined, geo_point: undefined }));
   }
@@ -106,6 +108,28 @@ export class PropertiesController {
     const prop = (await this.db.query(`SELECT * FROM properties WHERE id=$1`, [propertyId])).rows[0];
     if (!prop || prop.owner_profile_id !== owner.id) throw new ForbiddenException('not_your_property');
     return { owner, prop };
+  }
+
+  // Team-aware access (v1.5): approved owners get full scope; invited co-managers
+  // get their granted scope. Calendar ops accept calendar_only; everything that
+  // mutates listing/money surface requires full.
+  private async assertAccess(userId: string, propertyId: string, need: 'full' | 'any' = 'full') {
+    try {
+      const o = await this.assertOwner(userId, propertyId);
+      return { scope: 'full' as const, owner: o.owner, prop: o.prop };
+    } catch {
+      const mgr = (await this.db.query(
+        `SELECT pm.permission_scope, p.* FROM property_managers pm JOIN properties p ON p.id=pm.property_id
+         JOIN users u ON u.id=pm.user_id WHERE pm.property_id=$1 AND u.id=$2`, [propertyId, userId])).rows[0];
+      if (!mgr || (need === 'full' && mgr.permission_scope !== 'full')) throw new ForbiddenException('insufficient_scope');
+      return { scope: mgr.permission_scope as 'calendar_only' | 'full', owner: null, prop: mgr };
+    }
+  }
+
+  // Amenity taxonomy directory (§7.6): feeds wizard multi-select + guest filters.
+  @Get('amenities')
+  async amenityTaxonomy() {
+    return (await this.db.query(`SELECT id, category, code, label, icon_key FROM amenities ORDER BY category, label`)).rows;
   }
 
   @Post()
@@ -202,7 +226,7 @@ export class PropertiesController {
   @Post(':id/calendar-import')
   @UseGuards(JwtGuard)
   async icsImport(@Req() req: any, @Param('id') id: string, @Body() b: { ics: string }) {
-    await this.assertOwner(req.user.sub, id);
+    await this.assertAccess(req.user.sub, id, 'any');
     if (!b.ics || b.ics.length > 1024 * 1024) throw new BadRequestException('bad_ics');
     const { parseIcs } = require('../common/ics');
     const ranges = parseIcs(b.ics);
@@ -214,6 +238,19 @@ export class PropertiesController {
       n++;
     }
     return { ok: true, imported: n };
+  }
+
+  // Media order + cover (wizard drag-to-reorder, §8.3 step 4). Full replace of
+  // display_order by id list; cover set explicitly. Owner-full only.
+  @Post(':id/media/reorder')
+  @UseGuards(JwtGuard)
+  async reorderMedia(@Req() req: any, @Param('id') id: string, @Body() b: { order: string[]; cover_id?: string }) {
+    await this.assertOwner(req.user.sub, id);
+    if (!Array.isArray(b.order)) throw new BadRequestException('order_required');
+    for (let i = 0; i < b.order.length; i++) {
+      await this.db.query(`UPDATE property_media SET display_order=$2, is_cover=(id=$3) WHERE id=$1 AND property_id=$4`, [b.order[i], i, b.cover_id ?? null, id]);
+    }
+    return { ok: true };
   }
 
   @Post(':id/agreement')
@@ -273,10 +310,9 @@ export class PropertiesController {
   @Post('blocks/:blockId/delete')
   @UseGuards(JwtGuard)
   async deleteBlock(@Req() req: any, @Param('blockId') blockId: string) {
-    const blk = (await this.db.query(
-      `SELECT ab.* FROM availability_blocks ab JOIN properties p ON p.id=ab.property_id
-       JOIN owner_profiles op ON op.id=p.owner_profile_id WHERE ab.id=$1 AND op.user_id=$2`, [blockId, req.user.sub])).rows[0];
-    if (!blk) throw new ForbiddenException('not_your_block');
+    const blk = (await this.db.query(`SELECT ab.*, p.id AS pid FROM availability_blocks ab JOIN properties p ON p.id=ab.property_id WHERE ab.id=$1`, [blockId])).rows[0];
+    if (!blk) throw new BadRequestException('not_found');
+    await this.assertAccess(req.user.sub, blk.pid, 'any');
     await this.db.query(`DELETE FROM availability_blocks WHERE id=$1`, [blockId]);
     return { ok: true };
   }
@@ -296,7 +332,7 @@ export class PropertiesController {
   @Get(':id/calendar.ics')
   @UseGuards(JwtGuard)
   async ics(@Req() req: any, @Param('id') id: string) {
-    await this.assertOwner(req.user.sub, id);
+    await this.assertAccess(req.user.sub, id, 'any');
     const bookings = (await this.db.query(
       `SELECT booking_code, check_in_date, check_out_date FROM bookings
        WHERE property_id=$1 AND status IN ('confirmed','checked_in','completed')`, [id])).rows;
@@ -343,7 +379,7 @@ export class PropertiesController {
   @Post(':id/blocks')
   @UseGuards(JwtGuard)
   async addBlock(@Req() req: any, @Param('id') id: string, @Body() b: { start_date: string; end_date: string; reason?: string }) {
-    await this.assertOwner(req.user.sub, id);
+    await this.assertAccess(req.user.sub, id, 'any');
     const { rows } = await this.db.query(`INSERT INTO availability_blocks (property_id, start_date, end_date, reason) VALUES ($1,$2,$3,$4) RETURNING *`, [id, b.start_date, b.end_date, b.reason ?? 'owner_block']);
     return rows[0];
   }

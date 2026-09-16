@@ -20,6 +20,13 @@ class _AState extends ConsumerState<AdminShell> {
   List<dynamic> curated = [];
   List<dynamic> audit = [];
   List<dynamic> featured = [];
+  List<dynamic> series = [];
+
+  Future<void> _timeseries() async {
+    if (series.isNotEmpty) return;
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try { series = await api.get('/admin/timeseries') as List? ?? []; } catch (_) {}
+  }
   final reasonCtl = TextEditingController();
   final resolutionCtl = TextEditingController();
   final keyCtl = TextEditingController();
@@ -157,7 +164,12 @@ class _AState extends ConsumerState<AdminShell> {
                 _load(3);
               })]),
           ],
-          if (i == 4) Text('GMV ${analytics?['gmv_kobo']} · active ${analytics?['active_properties']} · bookings ${analytics?['bookings']} · dispute rate ${analytics?['dispute_rate']}'),
+          if (i == 4) ...[
+            Text('GMV ${analytics?['gmv_kobo']} · active ${analytics?['active_properties']} · bookings ${analytics?['bookings']} · dispute rate ${analytics?['dispute_rate']}'),
+            FutureBuilder(future: _timeseries(), builder: (ctx, snap) => Column(children: [
+              for (final d in series) Text('${d['day']}: ${d['bookings']} bookings · GMV ${d['gmv_kobo']}'),
+            ])),
+          ],
           if (i == 6) ...[
             Row(children: [Expanded(child: TextField(controller: keyCtl, decoration: const InputDecoration(hintText: 'New collection title'))),
               IconButton(icon: const Icon(Icons.add), onPressed: () async {
