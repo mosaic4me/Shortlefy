@@ -13,6 +13,8 @@ class PropertiesScreen extends ConsumerStatefulWidget {
 }
 class _PState extends ConsumerState<PropertiesScreen> {
   int step = 0;
+  @override
+  void initState() { super.initState(); _loadProps(); _loadTaxonomy(); }
   final titleCtl = TextEditingController();
   final propCtl = TextEditingController();
   final holdCtl = TextEditingController(text: '120');
@@ -23,6 +25,18 @@ class _PState extends ConsumerState<PropertiesScreen> {
   final fLng = TextEditingController(text: '3.39');
   final fGuests = TextEditingController(text: '4');
   final fRate = TextEditingController(text: '25000');
+  final fBeds = TextEditingController(text: '2');
+  final fBaths = TextEditingController(text: '2');
+  final fWeekend = TextEditingController();
+  final fCleaning = TextEditingController(text: '0');
+  final fMin = TextEditingController(text: '1');
+  final fMax = TextEditingController();
+  final fAdvance = TextEditingController(text: '0');
+  final fRules = TextEditingController();
+  final fUtility = TextEditingController();
+  final fDamage = TextEditingController(text: '0');
+  final fClauses = TextEditingController();
+  List<dynamic> myProps = [];
   final fIn = TextEditingController(text: '14:00');
   final fOut = TextEditingController(text: '12:00');
   final fDur = TextEditingController();
@@ -59,13 +73,35 @@ class _PState extends ConsumerState<PropertiesScreen> {
       'property_type': fType, 'location_id': locId, 'geo_lat': double.parse(fLat.text), 'geo_lng': double.parse(fLng.text),
       'max_guests': int.parse(fGuests.text), 'base_nightly_rate_kobo': (double.parse(fRate.text) * 100).toInt(),
     });
-    setState(() => propCtl.text = r['id']);
+    final id = r['id'];
+    await api.patch('/properties/$id', {
+      'bedroom_count': int.tryParse(fBeds.text) ?? 0, 'bathroom_count': int.tryParse(fBaths.text) ?? 0,
+      if (fWeekend.text.isNotEmpty) 'weekend_nightly_rate_kobo': (double.parse(fWeekend.text) * 100).toInt(),
+      'cleaning_fee_kobo': ((double.tryParse(fCleaning.text) ?? 0) * 100).toInt(),
+      'min_nights': int.tryParse(fMin.text) ?? 1,
+      if (fMax.text.isNotEmpty) 'max_nights': int.parse(fMax.text),
+      'advance_notice_hours': int.tryParse(fAdvance.text) ?? 0,
+    });
+    setState(() => propCtl.text = id);
+    _loadProps();
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Draft created — id filled below.')));
+  }
+
+  Future<void> _loadProps() async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try { myProps = await api.post('/owners/properties', {}) as List? ?? []; } catch (_) {}
+    setState(() {});
   }
 
   Future<void> _saveAgreement() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-    await api.post('/properties/${propCtl.text}/agreement', {'check_in_time': fIn.text, 'check_out_time': fOut.text});
+    await api.post('/properties/${propCtl.text}/agreement', {
+      'check_in_time': fIn.text, 'check_out_time': fOut.text,
+      'house_rules': [for (final r in fRules.text.split(',')) if (r.trim().isNotEmpty) {'code': r.trim().toLowerCase().replaceAll(' ', '_'), 'label': r.trim()}],
+      'utility_terms': fUtility.text.isEmpty ? null : fUtility.text,
+      'damage_deposit_kobo': ((double.tryParse(fDamage.text) ?? 0) * 100).toInt(),
+      'custom_clauses': fClauses.text.isEmpty ? null : fClauses.text,
+    });
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Agreement version saved.')));
   }
 
@@ -74,6 +110,22 @@ class _PState extends ConsumerState<PropertiesScreen> {
     try {
       await api.post('/properties/${propCtl.text}/submit', {});
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Submitted for verification.')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
+  // Ownership-proof photo → multipart POST /properties/:id/documents?kind=ownership_proof.
+  // Authored-UNVERIFIED until `flutter analyze` runs; server enforces 10MB + kind.
+  Future<void> _uploadProof() async {
+    try {
+      final picker = ImagePicker();
+      final f = await picker.pickImage(source: ImageSource.gallery);
+      if (f == null) return;
+      final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+      final uri = Uri.parse('${api.baseUrl}/properties/${propCtl.text}/documents?kind=ownership_proof');
+      final req = http.MultipartRequest('POST', uri)..headers['Authorization'] = 'Bearer ${ref.read(sessionProvider)}';
+      req.files.add(await http.MultipartFile.fromPath('file', f.path));
+      final res = await req.send();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.statusCode < 300 ? 'Proof uploaded.' : 'Upload failed ${res.statusCode}')));
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
 
@@ -118,6 +170,11 @@ class _PState extends ConsumerState<PropertiesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Properties')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('My properties (status chips)'),
+        for (final mp in myProps)
+          ListTile(title: Text(mp['title'] ?? ''), subtitle: Text('${mp['status']} · ${mp['bookings_30d']} bookings/30d'),
+            trailing: TextButton(child: const Text('Open'), onPressed: () => setState(() => propCtl.text = mp['id']))),
+        const Divider(),
         Stepper(currentStep: step, onStepTapped: (v) => setState(() => step = v), shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), steps: const [
           Step(title: Text('Basics'), content: Text('Type, title, description, address + map pin, neighborhood.')),
           Step(title: Text('Structure'), content: Text('Bedrooms, bathrooms, beds per room, max guests.')),
@@ -153,6 +210,9 @@ class _PState extends ConsumerState<PropertiesScreen> {
         TextField(controller: fAddr, decoration: const InputDecoration(labelText: 'Full address (hidden pre-booking)')),
         Row(children: [Expanded(child: TextField(controller: fLat, decoration: const InputDecoration(labelText: 'Lat'))), Expanded(child: TextField(controller: fLng, decoration: const InputDecoration(labelText: 'Lng')))]),
         Row(children: [Expanded(child: TextField(controller: fGuests, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max guests'))), Expanded(child: TextField(controller: fRate, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '₦/night')))]),
+        Row(children: [Expanded(child: TextField(controller: fBeds, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bedrooms'))), Expanded(child: TextField(controller: fBaths, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bathrooms')))]),
+        Row(children: [Expanded(child: TextField(controller: fWeekend, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weekend ₦/night (opt)'))), Expanded(child: TextField(controller: fCleaning, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cleaning ₦')))]),
+        Row(children: [Expanded(child: TextField(controller: fMin, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min nights'))), Expanded(child: TextField(controller: fMax, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max nights (opt)'))), Expanded(child: TextField(controller: fAdvance, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Advance hrs')))]),
         ShortlefyButton(label: 'Create draft', onPressed: _createFull),
         const Divider(),
         const Text('Step 3 — Amenities (§7.6 taxonomy)'),
@@ -170,6 +230,10 @@ class _PState extends ConsumerState<PropertiesScreen> {
         const Divider(),
         const Text('Step 6 — Agreement (structured, versioned)'),
         Row(children: [Expanded(child: TextField(controller: fIn, decoration: const InputDecoration(labelText: 'Check-in HH:MM'))), Expanded(child: TextField(controller: fOut, decoration: const InputDecoration(labelText: 'Check-out HH:MM')))]),
+        TextField(controller: fRules, decoration: const InputDecoration(labelText: 'House rules (comma-separated)')),
+        TextField(controller: fUtility, decoration: const InputDecoration(labelText: 'Utility terms')),
+        Row(children: [Expanded(child: TextField(controller: fDamage, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Damage deposit ₦')))]),
+        TextField(controller: fClauses, decoration: const InputDecoration(labelText: 'Custom clauses')),
         ShortlefyButton(label: 'Save agreement', onPressed: _saveAgreement, primary: false),
         const Divider(),
         const Text('Step 4 — Media (photo ≤10MB, video ≤60s/100MB)'),
@@ -177,6 +241,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
           IconButton(icon: const Icon(Icons.upload), onPressed: _uploadMedia)]),
         const Divider(),
         const Text('Step 7 — Submit for verification (needs ≥8 photos + agreement)'),
+        ShortlefyButton(label: 'Upload ownership proof (title/tenancy/mgmt doc photo)', onPressed: _uploadProof, primary: false),
         ShortlefyButton(label: 'Submit', onPressed: _submit),
         const Divider(),
         const Text('Team access (v1.5): scoped co-managers per property'),

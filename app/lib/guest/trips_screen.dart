@@ -35,6 +35,14 @@ class _TState extends ConsumerState<TripsScreen> {
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
     ));
   }
+  Future<void> _contactHost(Map<String, dynamic> t) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      await api.post('/conversations/for-booking', {'booking_id': t['id']});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Thread ready — open Inbox to chat.')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
   Future<void> _openDispute(Map<String, dynamic> t) async {
     final cat = ['misrepresented', 'safety_issue', 'property_damage', 'no_show_contest', 'other'];
     String sel = cat.first;
@@ -101,10 +109,12 @@ class _TState extends ConsumerState<TripsScreen> {
             ChoiceChip(label: Text(t), selected: tab == t, onSelected: (_) => setState(() => tab = t))]),
           for (final t in filtered) Card(child: ListTile(
             title: Text(t['booking_code'] ?? ''),
-            subtitle: Text('${t['status']} · ${formatKobo(t['total_amount_kobo'] ?? 0)}${t['payment_mode'] == 'deposit' ? ' · deposit ${formatKobo(t['deposit_amount_kobo'] ?? 0)}' : ''}'),
+            subtitle: Text('${t['status']} · ${formatKobo(t['total_amount_kobo'] ?? 0)}${t['payment_mode'] == 'deposit' ? ' · deposit ${formatKobo(t['deposit_amount_kobo'] ?? 0)}' : ''}'
+              '${(t['status'] == 'reserved_unpaid' && t['reservation_expires_at'] != null) ? '\nHold expires: ${t['reservation_expires_at']}' : ''}'),
             trailing: (t['status'] == 'confirmed' || t['status'] == 'checked_in')
                 ? Row(mainAxisSize: MainAxisSize.min, children: [
                     TextButton(onPressed: () => _stayDetails(Map<String, dynamic>.from(t)), child: const Text('Stay details')),
+                    TextButton(onPressed: () => _contactHost(Map<String, dynamic>.from(t)), child: const Text('Host')),
                     TextButton(onPressed: () => _openDispute(Map<String, dynamic>.from(t)), child: const Text('Dispute')),
                     if (t['status'] == 'confirmed' && t['payment_mode'] == 'deposit') TextButton(onPressed: () => _payBalance(Map<String, dynamic>.from(t)), child: const Text('Pay balance')),
                     if (t['status'] == 'confirmed') TextButton(onPressed: () => _arrive(t['id']), child: const Text("I've arrived")),

@@ -59,9 +59,13 @@ class _CState extends ConsumerState<CheckoutScreen> {
         child: Column(children: [
           GlassPanel(child: Text(quote == null
               ? 'Total: ${formatKobo(((widget.property['base_nightly_rate_kobo'] ?? 0) as int) * 2)} + fees (live breakdown at payment init)'
-              : (quote!['payment_mode'] == 'deposit'
-                  ? 'Due now (deposit): ${formatKobo(quote!['deposit_amount_kobo'] ?? 0)}\nBalance auto-charges before ${quote!['balance_due_at'] ?? ''}\nTotal: ${formatKobo(quote!['total_amount_kobo'] ?? 0)}'
-                  : 'Due now (full): ${formatKobo(quote!['total_amount_kobo'] ?? 0)}'))),
+              : ('${formatKobo(quote!['nightly_rate_kobo'] ?? 0)} × ${quote!['nights']} nights\n'
+                  'Cleaning: ${formatKobo(quote!['cleaning_fee_kobo'] ?? 0)}\n'
+                  'Service fee: ${formatKobo(quote!['service_fee_kobo'] ?? 0)}\n'
+                  'Total: ${formatKobo(quote!['total_amount_kobo'] ?? 0)}\n' +
+                  (quote!['payment_mode'] == 'deposit'
+                    ? 'Due now (deposit): ${formatKobo(quote!['deposit_amount_kobo'] ?? 0)}\nBalance auto-charges before ${quote!['balance_due_at'] ?? ''}'
+                    : 'Due now (full payment)')))),
           Text('Guests: ${widget.guests} · ${widget.checkIn} → ${widget.checkOut}'),
           Text(_policyText(widget.property['cancellation_policy'] ?? 'moderate')),
           DropdownButton<String>(value: provider, items: const [DropdownMenuItem(value: 'paystack', child: Text('Paystack')), DropdownMenuItem(value: 'monnify', child: Text('Monnify'))], onChanged: (v) => setState(() => provider = v!)),

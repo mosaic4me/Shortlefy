@@ -140,8 +140,10 @@ export class PaymentsController {
     if (!code) return { ok: false };
     const w = (await this.db.query(`SELECT * FROM withdrawals WHERE provider_transfer_code=$1 OR idempotency_key=$1`, [code])).rows[0];
     if (!w) return { ok: false };
+    const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [w.owner_profile_id])).rows[0];
     if (ok) {
       await this.db.query(`UPDATE withdrawals SET status='success', completed_at=now() WHERE id=$1`, [w.id]);
+      await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','withdrawal_success','Withdrawal sent','Your withdrawal completed successfully.','sent')`, [ownerUser.user_id]);
     } else {
       const client = await this.db.connect();
       try {
@@ -149,6 +151,7 @@ export class PaymentsController {
         await client.query(`UPDATE withdrawals SET status='failed', failure_reason=$2, completed_at=now() WHERE id=$1`, [w.id, String(body?.reason ?? 'transfer_failed')]);
         await client.query(`INSERT INTO wallet_entries (owner_profile_id, entry_type, amount_kobo, status) VALUES ($1,'adjustment',$2,'available')`, [w.owner_profile_id, w.amount_kobo]);
         await client.query('COMMIT');
+        await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','withdrawal_failed','Withdrawal failed','Your withdrawal failed and the amount was returned to available balance.','sent')`, [ownerUser.user_id]);
       } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
     }
     return { ok: true };

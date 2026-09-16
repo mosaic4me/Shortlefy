@@ -29,6 +29,23 @@ export class MessagingController {
     return rows[0];
   }
 
+  // Guest↔owner thread for a booking (§7.5 active-stay contact): resolves the owner,
+  // reuses an existing thread when present.
+  @Post('for-booking')
+  async forBooking(@Req() req: any, @Body() b: { booking_id: string }) {
+    const bk = (await this.db.query(
+      `SELECT b.guest_id, p.owner_profile_id FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [b.booking_id])).rows[0];
+    if (!bk || bk.guest_id !== req.user.sub) throw new ForbiddenException('not_your_booking');
+    const existing = (await this.db.query(
+      `SELECT * FROM conversations WHERE booking_id=$1 AND guest_id=$2 AND owner_profile_id=$3`, [b.booking_id, req.user.sub, bk.owner_profile_id])).rows[0];
+    if (existing) return existing;
+    const { rows } = await this.db.query(
+      `INSERT INTO conversations (booking_id, guest_id, owner_profile_id) VALUES ($1,$2,$3) RETURNING *`,
+      [b.booking_id, req.user.sub, bk.owner_profile_id],
+    );
+    return rows[0];
+  }
+
   @Get('mine/list')
   async mine(@Req() req: any) {
     const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];

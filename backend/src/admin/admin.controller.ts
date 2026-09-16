@@ -27,11 +27,17 @@ export class AdminController {
   }
 
   @Get('verification-queue')
-  async queue(@Req() req: any) {
-    await this.assertAdmin(req.user.sub);
+  async queue(@Req() req: any) {    await this.assertAdmin(req.user.sub);
     const owners = (await this.db.query(`SELECT op.*, u.full_name, u.phone_number, u.identity_status FROM owner_profiles op JOIN users u ON u.id=op.user_id WHERE op.onboarding_status='pending_review' ORDER BY op.created_at`)).rows;
     const props = (await this.db.query(`SELECT p.*, u.full_name AS owner_name FROM properties p JOIN owner_profiles op ON op.id=p.owner_profile_id JOIN users u ON u.id=op.user_id WHERE p.status='pending_review' ORDER BY p.created_at`)).rows;
     return { owners, properties: props, sla_hours: 48 };
+  }
+
+  // Proof-of-right documents for a property under review (§10.1/§19).
+  @Get('properties/:id/documents')
+  async propertyDocs(@Req() req: any, @Param('id') id: string) {
+    await this.assertAdmin(req.user.sub);
+    return (await this.db.query(`SELECT * FROM property_documents WHERE property_id=$1 ORDER BY created_at`, [id])).rows;
   }
 
   @Post('owners/:id/decision')
@@ -145,7 +151,10 @@ export class AdminController {
     const active = (await this.db.query(`SELECT COUNT(*) c FROM properties WHERE status='active'`)).rows[0];
     const disputes = (await this.db.query(`SELECT COUNT(*) c FROM disputes`)).rows[0];
     const bookings = (await this.db.query(`SELECT COUNT(*) c FROM bookings`)).rows[0];
-    return { gmv_kobo: Number(gmv.s), active_properties: +active.c, disputes: +disputes.c, bookings: +bookings.c, dispute_rate: +bookings.c ? +disputes.c / +bookings.c : 0 };
+    const repeat = (await this.db.query(
+      `SELECT COUNT(*) c FROM (SELECT guest_id FROM bookings WHERE status IN ('confirmed','checked_in','completed') GROUP BY guest_id HAVING COUNT(*) > 1) r`)).rows[0];
+    const avgScore = (await this.db.query(`SELECT COALESCE(AVG(overall_rating),0)::float s FROM reviews`)).rows[0];
+    return { gmv_kobo: Number(gmv.s), active_properties: +active.c, disputes: +disputes.c, bookings: +bookings.c, dispute_rate: +bookings.c ? +disputes.c / +bookings.c : 0, repeat_guest_rate: +bookings.c ? +repeat.c / +bookings.c : 0, avg_review_score: +avgScore.s };
   }
 
   // 30-day GMV/bookings timeseries (platform analytics dashboard, §10.5).

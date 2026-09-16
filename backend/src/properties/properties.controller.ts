@@ -23,6 +23,14 @@ export class PropertiesController {
     if (q.instant_only === 'true') where += ` AND p.booking_mode='instant'`;
     if (q.city) { params.push(`%${q.city}%`); where += ` AND l.city ILIKE $${params.length}`; }
     if (q.neighborhood) { params.push(`%${q.neighborhood}%`); where += ` AND l.neighborhood ILIKE $${params.length}`; }
+    if (q.min_bathrooms) { params.push(+q.min_bathrooms); where += ` AND p.bathroom_count>=$${params.length}`; }
+    if (q.min_rating) { params.push(+q.min_rating); where += ` AND p.average_rating>=$${params.length}`; }
+    // Amenity filter: property must offer ALL selected amenities (§7.2 filter sheet).
+    const amenityIds = String(q.amenities ?? '').split(',').map((s) => parseInt(s, 10)).filter((n) => Number.isInteger(n));
+    for (const aid of amenityIds) {
+      params.push(aid);
+      where += ` AND EXISTS (SELECT 1 FROM property_amenities pa WHERE pa.property_id=p.id AND pa.amenity_id=$${params.length})`;
+    }
     // Sort: featured-first always (paid placement surface, §13), then chosen key.
     const sortKey = q.sort === 'price_asc' ? 'p.base_nightly_rate_kobo ASC' : q.sort === 'price_desc' ? 'p.base_nightly_rate_kobo DESC' : 'p.average_rating DESC, p.review_count DESC';
     // Date-aware search: enforce min/max nights + advance notice, and exclude
@@ -55,7 +63,9 @@ export class PropertiesController {
 
   // Locations directory (feeds wizard address step + search autocomplete).
   @Get('locations')
-  async locations() {
+  async locations(@Query('q') q?: string) {
+    if (q) return (await this.db.query(
+      `SELECT * FROM locations WHERE city ILIKE '%'||$1||'%' OR neighborhood ILIKE '%'||$1||'%' ORDER BY city, neighborhood LIMIT 20`, [q])).rows;
     return (await this.db.query(`SELECT * FROM locations ORDER BY city, neighborhood`)).rows;
   }
 
@@ -251,6 +261,24 @@ export class PropertiesController {
       await this.db.query(`UPDATE property_media SET display_order=$2, is_cover=(id=$3) WHERE id=$1 AND property_id=$4`, [b.order[i], i, b.cover_id ?? null, id]);
     }
     return { ok: true };
+  }
+
+  // Proof-of-right upload (§10.1/§19): title, tenancy sublet clause, or management
+  // agreement. Required before submit passes review — admin sees docs in queue.
+  @Post(':id/documents')
+  @UseGuards(JwtGuard)
+  async uploadDocument(@Req() req: any, @Param('id') id: string, @Query('kind') kind: string) {
+    await this.assertOwner(req.user.sub, id);
+    if (!['ownership_proof', 'id_doc', 'other'].includes(kind)) throw new BadRequestException('bad_kind');
+    const file = await req.file?.();
+    if (!file) throw new BadRequestException('file_required');
+    const buf: Buffer = await file.toBuffer();
+    if (buf.length > 10 * 1024 * 1024) throw new BadRequestException('file_too_large');
+    const safe = String(file.filename ?? 'doc').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const key = `properties/${id}/docs/${Date.now()}-${safe}`;
+    const url = await this.storage.putObject(key, buf, file.mimetype ?? 'application/octet-stream');
+    const { rows } = await this.db.query(`INSERT INTO property_documents (property_id, kind, url) VALUES ($1,$2,$3) RETURNING *`, [id, kind, url]);
+    return rows[0];
   }
 
   @Post(':id/agreement')

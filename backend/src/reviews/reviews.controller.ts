@@ -31,6 +31,12 @@ export class ReviewsController {
     );
     await this.db.query(
       `UPDATE properties SET review_count=(SELECT COUNT(*) FROM reviews WHERE property_id=$1), average_rating=(SELECT COALESCE(AVG(overall_rating),0) FROM reviews WHERE property_id=$1) WHERE id=$1`, [bk.property_id]);
+    // Owner notification: review received, prompt to respond (§16).
+    const ownerUser = (await this.db.query(
+      `SELECT op.user_id FROM properties p JOIN owner_profiles op ON op.id=p.owner_profile_id WHERE p.id=$1`, [bk.property_id])).rows[0];
+    if (ownerUser && rows.length) {
+      await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','review_received','New review','A guest reviewed your property — tap to respond.','sent')`, [ownerUser.user_id]);
+    }
     return rows.length ? rows[0] : { duplicate: true };
   }
 

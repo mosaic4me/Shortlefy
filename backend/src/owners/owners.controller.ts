@@ -80,6 +80,20 @@ export class OwnersController {
     return rows;
   }
 
+  // Property list with status chips (§8.4): active/under review/paused/rejected +
+  // cover photo + 30-day booking counts per property.
+  @Post('properties')
+  async myProperties(@Req() req: any) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) throw new BadRequestException('not_an_owner');
+    const props = (await this.db.query(
+      `SELECT p.*, l.city, l.neighborhood,
+        (SELECT url FROM property_media m WHERE m.property_id=p.id ORDER BY display_order LIMIT 1) AS photo,
+        (SELECT COUNT(*) FROM bookings b WHERE b.property_id=p.id AND b.created_at > now() - interval '30 days') AS bookings_30d
+       FROM properties p JOIN locations l ON l.id=p.location_id WHERE p.owner_profile_id=$1 ORDER BY p.updated_at DESC`, [owner.id])).rows;
+    return props;
+  }
+
   // Team access (v1.5 roadmap, endpoints day-one): invite by phone, scoped
   // calendar_only/full, list, remove. Owner-only; UI follows.
   @Post('team/invite')

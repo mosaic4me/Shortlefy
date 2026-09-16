@@ -97,8 +97,19 @@ class _AState extends ConsumerState<AdminShell> {
     ));
   }
 
-  Future<void> _reconcile(String bookingId) async {
+  // Proof-of-right documents (§10.1/§19): reject when absent or mismatched.
+  Future<void> _propDocs(String id, String title) async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    final docs = await api.get('/admin/properties/$id/documents') as List? ?? [];
+    if (!mounted) return;
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      title: Text('Proof of right — $title'),
+      content: Text(docs.isEmpty ? 'NO DOCUMENTS — reject or request info.' : docs.map((d) => '${d['kind']}: ${d['url']}').join('\n')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+    ));
+  }
+
+  Future<void> _reconcile(String bookingId) async {    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
       await api.post('/admin/bookings/$bookingId/confirm', {'note': 'Manual confirm from console: ${resolutionCtl.text}'});
       _load(1);
@@ -137,6 +148,7 @@ class _AState extends ConsumerState<AdminShell> {
               ])),
             const Text('Properties'),
             for (final p in props) ListTile(title: Text(p['title'] ?? ''), subtitle: Text(p['id']),
+              onTap: () => _propDocs(p['id'], p['title'] ?? ''),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(icon: const Icon(Icons.note_add), onPressed: () => _notes('property', p['id'])),
                 IconButton(icon: const Icon(Icons.check), onPressed: () => _decide('property', p['id'], true)),

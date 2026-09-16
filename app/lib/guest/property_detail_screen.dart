@@ -19,6 +19,7 @@ class PropertyDetailScreen extends ConsumerStatefulWidget {
 class _PState extends ConsumerState<PropertyDetailScreen> {
   Map<String, dynamic>? p;
   Map<String, dynamic>? host;
+  List<dynamic> reviews = [];
   bool agreed = false;
 
   @override
@@ -27,7 +28,17 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     final d = await api.get('/properties/${widget.id}');
     try { host = Map<String, dynamic>.from(await api.get('/properties/${widget.id}/host')); } catch (_) {}
+    try { reviews = await api.get('/reviews/property/${widget.id}') as List? ?? []; } catch (_) {}
     setState(() => p = Map<String, dynamic>.from(d as Map));
+  }
+
+  Map<String, List<dynamic>> _grouped(List<dynamic> amenities) {
+    final m = <String, List<dynamic>>{};
+    for (final a in amenities) {
+      final c = (a['category'] ?? 'other') as String;
+      m.putIfAbsent(c, () => []).add(a);
+    }
+    return m;
   }
 
   @override
@@ -49,7 +60,11 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                 const VerifiedBadge(),
                 const SizedBox(height: 12),
                 Text('Amenities', style: ShortlefyType.titleSerif(context)),
-                Wrap(spacing: 8, children: [for (final a in amenities) Chip(label: Text(a['label'] ?? ''))]),
+                for (final entry in _grouped(amenities).entries)
+                  Padding(padding: const EdgeInsets.only(bottom: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(entry.key, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                    Wrap(spacing: 8, children: [for (final a in entry.value) Chip(label: Text(a['label'] ?? ''))]),
+                  ])),
                 const SizedBox(height: 12),
                 Text('Sleeping arrangement', style: ShortlefyType.titleSerif(context)),
                 Text('${p!['bedroom_count']} bedrooms · ${p!['bathroom_count']} bathrooms · sleeps ${p!['max_guests']}'),
@@ -58,6 +73,9 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                 Text('The Agreement', style: ShortlefyType.titleSerif(context)),
                 Text('Check-in ${p!['agreement']?['check_in_time'] ?? ''} · Check-out ${p!['agreement']?['check_out_time'] ?? ''}'),
                 CheckboxListTile(value: agreed, onChanged: (v) => setState(() => agreed = v ?? false), title: const Text('I have read and accept these terms')),
+                Text('Reviews (${reviews.length} verified stays)', style: ShortlefyType.titleSerif(context)),
+                for (final r in reviews.take(5))
+                  ListTile(title: Text(r['comment'] ?? ''), subtitle: Text('★ ${r['overall_rating']} · clean ${r['cleanliness']} · accur ${r['accuracy']} · comm ${r['communication']} · loc ${r['location_rating']} · val ${r['value']}')),
                 TextButton(onPressed: () async {
                   final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
                   final boards = await api.get('/wishlist/boards') as List? ?? [];

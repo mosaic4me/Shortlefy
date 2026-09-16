@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../core/providers.dart';
 
 // Guest inbox: conversation list (last message preview) + thread view + send.
-// Live updates arrive over Socket.IO; list/send hit real endpoints.
+// Socket.IO joins the user room for live appends; manual refresh always works.
 class InboxScreen extends ConsumerStatefulWidget {
   const InboxScreen({super.key});
   @override ConsumerState<InboxScreen> createState() => _IState();
@@ -12,10 +13,28 @@ class _IState extends ConsumerState<InboxScreen> {
   List<dynamic> threads = [];
   List<dynamic> messages = [];
   String? openId;
+  io.Socket? socket;
   final msgCtl = TextEditingController();
   final supportCtl = TextEditingController();
 
-  @override void initState() { super.initState(); _loadThreads(); }
+  @override
+  void initState() {
+    super.initState();
+    _loadThreads();
+    _connect();
+  }
+
+  void _connect() {
+    try {
+      final api = ref.read(apiProvider);
+      socket = io.io(api.baseUrl, io.OptionBuilder().setTransports(['websocket']).disableAutoConnect().build());
+      socket!.connect();
+      socket!.on('new_message', (_) { if (openId != null) _open(openId!); else _loadThreads(); });
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() { socket?.disconnect(); super.dispose(); }
   Future<void> _loadThreads() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try { threads = await api.get('/conversations/mine/list') as List? ?? []; } catch (_) { threads = []; }
@@ -24,6 +43,7 @@ class _IState extends ConsumerState<InboxScreen> {
   Future<void> _open(String id) async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     messages = await api.get('/conversations/$id/messages') as List? ?? [];
+    try { await api.post('/conversations/$id/read', {}); } catch (_) {}
     setState(() => openId = id);
   }
   Future<void> _send() async {

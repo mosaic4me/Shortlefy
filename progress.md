@@ -4,10 +4,11 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 11):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 78/78 pass. Migrations 002→009 ship in migrate script — still NOT run against live PG.
-Flutter SDK still NOT installed — session-11 Dart (amenities picker, iCal import, forecast,
-policy text, timeseries, team section) authored, NOT analyzed.
+**Verified baseline (2026-09-16, session 12):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 83/83 pass. Migrations 002→010 ship in migrate script — still NOT run against live PG.
+Flutter SDK still NOT installed — session-12 Dart (grouped amenities, reviews, itemized
+checkout, countdown, contact-host, wizard fields, proof upload, property list, socket
+inbox, docs viewer) authored, NOT analyzed.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -128,6 +129,12 @@ policy text, timeseries, team section) authored, NOT analyzed.
 - [x] Search sort (price asc/desc, rating) with featured-first preserved; wallet payout forecast (+ UI); admin 30d timeseries (+ UI)
 - [x] Message templates module: confirmation/payout/balance emails + 160-char SMS builders (send paths still key-gated)
 - [x] 5 session-11 tests pass
+## Session 12 — PRD re-review sweep (verified)
+- [x] Proof-of-right documents (migration 010): upload kinds, admin queue viewer, wizard upload — rejects/absent flagged
+- [x] Search completeness: bathrooms, min rating, ALL-amenities match, locations autocomplete; owner property list with chips
+- [x] Notification matrix completed: withdrawal success/fail + review-received notifies; booking-thread resolver; analytics repeat rate + avg score
+- [x] Detail: grouped amenities + verified reviews with category breakdown; itemized checkout; Trips hold countdown + contact-host; wizard structure/pricing/agreement fields; inbox Socket.IO + read receipts
+- [x] 5 session-12 tests pass
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 
