@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 import 'property_detail_screen.dart';
@@ -22,6 +23,7 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
   final guestsCtl = TextEditingController(text: '2');
   final maxPriceCtl = TextEditingController();
   String? propType;
+  bool mapView = false;
 
   @override
   void initState() { super.initState(); _load(); }
@@ -69,9 +71,26 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                 Expanded(child: TextField(controller: guestsCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Guests'))),
               ]),
               const SizedBox(height: 8),
-              ShortlefyButton(label: 'Search + Filters', onPressed: () { _openFilters(); }),
+              Row(children: [
+                Expanded(child: ShortlefyButton(label: 'Search + Filters', onPressed: _openFilters)),
+                const SizedBox(width: 8),
+                IconButton(icon: Icon(mapView ? Icons.list : Icons.map), onPressed: () => setState(() => mapView = !mapView)),
+              ]),
               const SizedBox(height: 12),
-              for (final p in results)
+              // Map pins use APPROXIMATE positions (~1km grid, §7.3) — exact address never leaves the server pre-booking.
+              if (mapView)
+                SizedBox(height: 420, child: GoogleMap(
+                  initialCameraPosition: const CameraPosition(target: LatLng(6.45, 3.39), zoom: 11),
+                  markers: {
+                    for (final p in results)
+                      if (p['approx_lat'] != null && p['approx_lng'] != null)
+                        Marker(markerId: MarkerId('${p['id']}'), position: LatLng((p['approx_lat'] as num).toDouble(), (p['approx_lng'] as num).toDouble()),
+                          infoWindow: InfoWindow(title: p['title'] ?? '', snippet: p['neighborhood'] ?? ''),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PropertyDetailScreen(id: p['id'], checkIn: inCtl.text, checkOut: outCtl.text, guests: int.tryParse(guestsCtl.text) ?? 2)))),
+                  },
+                )),
+              if (!mapView)
+                for (final p in results)
                 PropertyCard(
                   title: p['title'] ?? '', neighborhood: p['neighborhood'] ?? '',
                   priceLabel: '₦${((p['base_nightly_rate_kobo'] ?? 0) / 100).toStringAsFixed(0)}/night',

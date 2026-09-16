@@ -17,6 +17,7 @@ class _AState extends ConsumerState<AdminShell> {
   List<dynamic> config = [];
   Map<String, dynamic>? analytics;
   List<dynamic> users = [];
+  List<dynamic> curated = [];
   final reasonCtl = TextEditingController();
   final resolutionCtl = TextEditingController();
   final keyCtl = TextEditingController();
@@ -33,6 +34,7 @@ class _AState extends ConsumerState<AdminShell> {
       if (tab == 3) config = await api.get('/admin/config') as List? ?? [];
       if (tab == 4) analytics = Map<String, dynamic>.from(await api.get('/admin/analytics') as Map);
       if (tab == 5) users = await api.get('/admin/users?q=${userQCtl.text}') as List? ?? [];
+      if (tab == 6) curated = await api.get('/collections') as List? ?? [];
     } catch (_) {}
     setState(() {});
   }
@@ -67,6 +69,7 @@ class _AState extends ConsumerState<AdminShell> {
             NavigationRailDestination(icon: Icon(Icons.settings), label: Text('Config')),
             NavigationRailDestination(icon: Icon(Icons.analytics), label: Text('Stats')),
             NavigationRailDestination(icon: Icon(Icons.people), label: Text('Users')),
+            NavigationRailDestination(icon: Icon(Icons.collections), label: Text('Curated')),
           ]),
         Expanded(child: Padding(padding: const EdgeInsets.all(20), child: ListView(children: [
           if (i == 0) ...[
@@ -100,7 +103,28 @@ class _AState extends ConsumerState<AdminShell> {
               })]),
           ],
           if (i == 4) Text('GMV ${analytics?['gmv_kobo']} · active ${analytics?['active_properties']} · bookings ${analytics?['bookings']} · dispute rate ${analytics?['dispute_rate']}'),
-          if (i == 5) ...[
+          if (i == 6) ...[
+            Row(children: [Expanded(child: TextField(controller: keyCtl, decoration: const InputDecoration(hintText: 'New collection title'))),
+              IconButton(icon: const Icon(Icons.add), onPressed: () async {
+                final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                await api.post('/admin/collections', {'title': keyCtl.text});
+                keyCtl.clear(); _load(6);
+              })]),
+            for (final c in curated) ExpansionTile(title: Text(c['title'] ?? ''), children: [
+              for (final p in (c['properties'] as List? ?? [])) ListTile(title: Text(p['title'] ?? ''), trailing: IconButton(icon: const Icon(Icons.remove), onPressed: () async {
+                final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                await api.post("/admin/collections/${c['id']}/detach", {'property_id': p['id']});
+                _load(6);
+              })),
+              Row(children: [Expanded(child: TextField(controller: valCtl, decoration: const InputDecoration(hintText: 'Property ID to attach'))),
+                IconButton(icon: const Icon(Icons.add), onPressed: () async {
+                  final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                  try { await api.post("/admin/collections/${c['id']}/properties", {'property_id': valCtl.text}); } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+                  valCtl.clear(); _load(6);
+                })]),
+            ]),
+          ],
+            if (i == 5) ...[
             Row(children: [Expanded(child: TextField(controller: userQCtl, decoration: const InputDecoration(hintText: 'Search name/phone'))), IconButton(icon: const Icon(Icons.search), onPressed: () => _load(5))]),
             for (final u in users) ListTile(title: Text(u['full_name'] ?? ''), subtitle: Text('${u['phone_number']} · ${u['identity_status']}'),
               trailing: IconButton(icon: Icon((u['is_suspended'] == true) ? Icons.lock_open : Icons.lock), onPressed: () async {

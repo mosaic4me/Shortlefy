@@ -124,4 +124,32 @@ export class AdminController {
     await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'user.suspend','users',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
     return rows[0];
   }
+
+  // Curated-collection manager (§10.4): create/retire collections, attach/detach
+  // active properties. Feeds GET /collections → Discover carousel.
+  @Post('collections')
+  async createCollection(@Req() req: any, @Body() b: { title: string; subtitle?: string; cover_image_url?: string }) {
+    await this.assertAdmin(req.user.sub);
+    if (!b.title) throw new BadRequestException('title_required');
+    const { rows } = await this.db.query(
+      `INSERT INTO curated_collections (title, subtitle, cover_image_url, display_order) VALUES ($1,$2,$3, COALESCE((SELECT MAX(display_order)+1 FROM curated_collections),0)) RETURNING *`,
+      [b.title, b.subtitle ?? null, b.cover_image_url ?? null]);
+    return rows[0];
+  }
+
+  @Post('collections/:id/properties')
+  async attach(@Req() req: any, @Param('id') id: string, @Body() b: { property_id: string }) {
+    await this.assertAdmin(req.user.sub);
+    const prop = (await this.db.query(`SELECT status FROM properties WHERE id=$1`, [b.property_id])).rows[0];
+    if (!prop || prop.status !== 'active') throw new BadRequestException('property_not_active');
+    await this.db.query(`INSERT INTO curated_collection_properties (collection_id, property_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [id, b.property_id]);
+    return { ok: true };
+  }
+
+  @Post('collections/:id/detach')
+  async detach(@Req() req: any, @Param('id') id: string, @Body() b: { property_id: string }) {
+    await this.assertAdmin(req.user.sub);
+    await this.db.query(`DELETE FROM curated_collection_properties WHERE collection_id=$1 AND property_id=$2`, [id, b.property_id]);
+    return { ok: true };
+  }
 }

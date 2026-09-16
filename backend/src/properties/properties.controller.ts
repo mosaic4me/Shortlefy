@@ -24,12 +24,15 @@ export class PropertiesController {
     if (q.instant_only === 'true') where += ` AND p.booking_mode='instant'`;
     const { rows } = await this.db.query(
       `SELECT p.*, l.city, l.neighborhood, l.state,
+        -- Approximate pre-booking position (~1km grid): exact address/geo_point never leave the server (§7.3).
+        ROUND(ST_Y(p.geo_point::geometry)::numeric, 2) AS approx_lat,
+        ROUND(ST_X(p.geo_point::geometry)::numeric, 2) AS approx_lng,
         (SELECT url FROM property_media m WHERE m.property_id=p.id AND m.is_cover=true LIMIT 1) AS cover_url,
         (SELECT url FROM property_media m WHERE m.property_id=p.id ORDER BY display_order LIMIT 1) AS first_photo
        FROM properties p JOIN locations l ON l.id=p.location_id WHERE ${where}
        ORDER BY p.average_rating DESC, p.review_count DESC LIMIT 50`, params);
     // Exact address NEVER exposed pre-booking: approximate payload only (§7.3).
-    return rows.map((r) => ({ ...r, address_line: undefined, geo_point: undefined, approx_lat: null, approx_lng: null }));
+    return rows.map((r) => ({ ...r, address_line: undefined, geo_point: undefined }));
   }
 
   @Get(':id')

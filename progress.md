@@ -4,9 +4,10 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 3):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 25/25 pass. Migrations 002→004 ship in migrate script — still NOT run against live
-PG (no infra on this machine). Flutter SDK still NOT installed — Dart authored, NOT analyzed.
+**Verified baseline (2026-09-16, session 4):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 30/30 pass (25 money/contract + 5 controller-flow with stub Pool). Migrations 002→004
+ship in migrate script — still NOT run against live PG. Flutter SDK still NOT installed —
+new Dart (map toggle, wizard settings, curated tab) authored, NOT analyzed.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -67,21 +68,22 @@ PG (no infra on this machine). Flutter SDK still NOT installed — Dart authored
 
 ## 7. Guest app (§7 order)
 - [x] Discover wired: collections carousel (GET /collections) + destination/dates/guests/price/type search params; dates flow Detail → Checkout (no more hardcoded dates); save-to-wishlist from Detail
+- [x] List/map toggle with approximate pins (~1km server-rounded grid; exact address never leaves server)
 - [x] Wishlist server boards (migration 003 + endpoints + UI); Inbox threads + send (list endpoint added); Profile NIN/BVN verify UI + role switcher + NDPA deletion request
 - [x] Reviews UI: guest leave-review on completed stays (verified-stay enforced server-side); owner respond UI in Overview
-- [ ] Map view (list only today); currency-display preference (cosmetic NGN note only)
+- [ ] Currency-display preference (cosmetic NGN note only)
 
 ## 8. Owner app (§8 order)
 - [x] Overview (live balances), Properties 7-step Stepper (draft create wired), Wallet (balances + ledger)
 - [x] Onboarding stepper (host → NIN → bank → terms → status); Calendar (availability fetch + block add); Owner inbox (pending requests + approve/decline)
 - [x] Owner analytics: 30d revenue/occupancy per property + market-median (own-data percentile, no ML) + low-occupancy flags; wallet CSV export endpoint
-- [ ] Cancellation template picker in wizard UI (backend field exists; UI missing)
+- [x] Listing settings panel: booking/payment mode, cancellation template picker, hold-window override (live PATCH)
 
 ## 9. Admin console (§10 order)
 - [x] Shell with verification queue / bookings monitor / disputes tabs wired to real endpoints
 - [x] Approve/reject buttons (owner + property, reason-required) wired to decision endpoints
 - [x] Dispute resolve actions (5 outcomes + logged note), config key/value editor, analytics view, user search + suspend/unsuspend
-- [ ] Curated-collection manager UI (collections read-only in app today)
+- [x] Curated-collection manager: create collection, attach (active-only enforced) / detach properties
 
 ## 10. Notifications / messaging / reviews
 - [x] Backend: notifications table + matrix events on booking-confirm/payout/message; Socket.IO gateway + conversation/message endpoints; reviews verified-stay-only + owner response + rating rollup
@@ -90,6 +92,7 @@ PG (no infra on this machine). Flutter SDK still NOT installed — Dart authored
 
 ## 11. Tests (money path heaviest)
 - [x] 25 unit/contract tests pass (money math, cancellation, deposit, long-stay split, request/dispute contracts, collections/wishlist/NDPA/analytics/CSV SQL contracts)
+- [x] 5 controller-flow tests pass with stub Pool (approve/decline guards, cancel refund math, pay-init approval gate blocks provider init)
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 
