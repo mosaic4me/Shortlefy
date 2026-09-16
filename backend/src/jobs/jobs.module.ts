@@ -24,6 +24,8 @@ export class JobsModule implements OnModuleInit {
           await this.jobs.sweepCheckinDay();
           await this.jobs.sweepBalanceReminders();
           await this.jobs.sweepReviewNudges();
+          await this.jobs.dispatchQueued();
+          await this.jobs.healStuckBookings();
         }
         if (name === 'noshow-sweep') { await this.jobs.sweepCompletions(); await this.jobs.raiseNoShowDisputes(); }
       }, { connection: conn });

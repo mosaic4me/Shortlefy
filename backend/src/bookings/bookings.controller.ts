@@ -251,14 +251,18 @@ export class BookingsController {
   @Post(':id/extend')
   async extend(@Req() req: any, @Param('id') id: string, @Body() b: { new_check_out_date: string }) {
     // Extension = NEW linked booking row with own payment + payout clock (§4.3), never mutating the original range.
+    // Take rate applies here too (commission + service computed, not zeroed).
     const orig = (await this.db.query(`SELECT * FROM bookings WHERE id=$1`, [id])).rows[0];
     if (!orig || orig.guest_id !== req.user.sub) throw new ForbiddenException('not_your_booking');
-    const nights = nightsBetween(orig.check_out_date.toISOString?.().slice(0, 10) ?? String(orig.check_out_date).slice(0, 10), b.new_check_out_date);
-    void nights;
+    const from = orig.check_out_date.toISOString?.().slice(0, 10) ?? String(orig.check_out_date).slice(0, 10);
+    const extraNights = nightsBetween(from, b.new_check_out_date);
+    const cfg = (await this.db.query(`SELECT key, value FROM platform_config WHERE key IN ('default_commission_percentage','default_service_fee_percentage')`)).rows;
+    const getCfg = (k: string, d: number) => { const r = cfg.find((x) => x.key === k); return r ? Number(JSON.parse(JSON.stringify(r.value))) || +String(r.value).replace(/"/g, '') || d : d; };
+    const t = computeBookingTotals({ nightlyRateKobo: Number(orig.nightly_rate_kobo), nights: extraNights, cleaningFeeKobo: 0, serviceFeePct: getCfg('default_service_fee_percentage', 5), commissionPct: getCfg('default_commission_percentage', 12) });
     const { rows } = await this.db.query(
       `INSERT INTO bookings (booking_code, property_id, guest_id, parent_booking_id, check_in_date, check_out_date, guest_count, nightly_rate_kobo, nights, cleaning_fee_kobo, service_fee_kobo, total_amount_kobo, commission_kobo, owner_payout_kobo, payment_mode, cancellation_policy_snapshot, agreement_id, reservation_expires_at)
-       SELECT $2, property_id, guest_id, id, check_out_date, $3::date, guest_count, nightly_rate_kobo, ($3::date - check_out_date), 0, 0, nightly_rate_kobo * ($3::date - check_out_date), 0, nightly_rate_kobo * ($3::date - check_out_date), payment_mode, cancellation_policy_snapshot, agreement_id, now() + interval '2 hours'
-       FROM bookings WHERE id=$1 RETURNING *`, [id, generateBookingCode(), b.new_check_out_date]);
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now() + interval '2 hours') RETURNING *`,
+      [generateBookingCode(), orig.property_id, orig.guest_id, orig.id, orig.check_out_date, b.new_check_out_date, orig.guest_count, orig.nightly_rate_kobo, extraNights, 0, t.serviceFee, t.total, t.commission, t.ownerPayout, orig.payment_mode, orig.cancellation_policy_snapshot, orig.agreement_id]);
     return rows[0];
   }
 }

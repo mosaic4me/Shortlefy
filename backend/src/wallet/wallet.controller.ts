@@ -86,18 +86,30 @@ export class WalletController {
     try {
       await client.query('BEGIN');
       // Lock owner's available entries to prevent double-withdrawal.
-      const { rows } = await client.query(
-        `SELECT COALESCE(SUM(amount_kobo),0)::bigint AS avail FROM wallet_entries WHERE owner_profile_id=$1 AND status='available' FOR UPDATE`, [o.id]);
-      if (Number(rows[0].avail) < b.amount_kobo) throw new BadRequestException('insufficient_available_balance');
-      // Debit: mark available entries withdrawn (FIFO) + record withdrawal entry.
-      await client.query(
-        `WITH spend AS (SELECT id, amount_kobo FROM wallet_entries WHERE owner_profile_id=$1 AND status='available' ORDER BY created_at FOR UPDATE)
-         UPDATE wallet_entries SET status='withdrawn', updated_at=now() WHERE id IN (SELECT id FROM spend) AND owner_profile_id=$1
-         AND (SELECT COALESCE(SUM(amount_kobo),0) FROM spend) >= $2`, [o.id, b.amount_kobo]);
+      const fifo = (await client.query(
+        `SELECT id, booking_id, amount_kobo FROM wallet_entries WHERE owner_profile_id=$1 AND status='available' ORDER BY created_at FOR UPDATE`, [o.id])).rows;
+      const totalAvail = fifo.reduce((s: number, r: any) => s + Number(r.amount_kobo), 0);
+      if (totalAvail < b.amount_kobo) throw new BadRequestException('insufficient_available_balance');
+      // True FIFO debit: consume whole entries oldest-first; split the last one so
+      // the remainder stays available (a partial withdrawal must never destroy it).
+      let remaining = b.amount_kobo;
+      for (const row of fifo) {
+        if (remaining <= 0) break;
+        const amt = Number(row.amount_kobo);
+        if (amt <= remaining) {
+          await client.query(`UPDATE wallet_entries SET status='withdrawn', updated_at=now() WHERE id=$1`, [row.id]);
+          remaining -= amt;
+        } else {
+          await client.query(`UPDATE wallet_entries SET amount_kobo=$2, updated_at=now() WHERE id=$1`, [row.id, amt - remaining]);
+          await client.query(
+            `INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status) VALUES ($1,$2,'withdrawal',$3,'withdrawn')`,
+            [o.id, row.booking_id, remaining]);
+          remaining = 0;
+        }
+      }
       const w = (await client.query(
         `INSERT INTO withdrawals (owner_profile_id, bank_account_id, amount_kobo, provider, idempotency_key, status) VALUES ($1,$2,$3,$4,$5,'pending') RETURNING *`,
         [o.id, bank.id, b.amount_kobo, b.provider ?? 'paystack', key])).rows[0];
-      await client.query(`INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status) VALUES ($1,NULL,'withdrawal',$2,'withdrawn')`, [o.id, -b.amount_kobo]);
       await client.query('COMMIT');
       // Execute transfer outside tx (provider call). Stub when no live key — stays pending, operator runs transfer.
       const provider = (b.provider ?? 'paystack') as 'paystack' | 'monnify';

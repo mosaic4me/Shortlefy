@@ -4,10 +4,9 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 13):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 86/86 pass. Migrations 002→010 ship in migrate script — still NOT run against live PG.
-Flutter SDK still NOT installed — session-13 Dart (cancel/extend/receipt, row actions,
-notes, filters, wishlist mgmt, mini-map, re-check, splash, support view) authored, NOT analyzed.
+**Verified baseline (2026-09-16, session 14):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 94/94 pass. Migrations 002→010 ship in migrate script — still NOT run against live PG.
+No Dart changes this session (all fixes server-side).
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -140,6 +139,13 @@ notes, filters, wishlist mgmt, mini-map, re-check, splash, support view) authore
 - [x] Guest actions: cancel (refund preview), extend (linked row), receipt dialog, pay-balance; checkout live re-check before reserve
 - [x] Owner list row actions (pause/unpause/duplicate/archive/draft/delete); verification notes surface; discover instant/rating/amenity filters; wishlist remove/delete; detail approx mini-map; splash screen; admin support-threads view
 - [x] 3 session-13 tests pass
+## Session 14 — money-correctness audit fixes (verified)
+- [x] **Withdrawal FIFO defect fixed**: partial withdrawals marked ALL available entries withdrawn — now oldest-first consume with entry splitting; remainder stays available; confusing negative summary row removed
+- [x] **Extension take-rate leak fixed**: extension rows carried 0 commission/service — now computed like any booking
+- [x] **Deposit over-credit fixed**: webhook credited the FULL payout on part-payments — now proportional (`creditForPayment`), balance credits remainder only, double-credit impossible
+- [x] Queued sender: email/sms/push rows dispatch when live keys exist (recipient-resolved), else stay queued; runs on reminders schedule
+- [x] Provider auto-heal: stuck Paystack txs verified server-side and confirmed like the webhook path (key-gated, else report-only)
+- [x] 8 session-14 tests pass
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

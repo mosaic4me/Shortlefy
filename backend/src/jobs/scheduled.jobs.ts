@@ -95,6 +95,87 @@ export class ScheduledJobs {
     return n;
   }
 
+  /** Dispatch queued email/sms/push rows (§16 fan-out). Sends only when the live
+   *  key for that channel exists; otherwise rows stay queued_stub for the operator.
+   *  Recipient address/device resolves from the users table + registered tokens. */
+  async dispatchQueued(): Promise<number> {
+    const rows = (await this.db.query(
+      `SELECT n.*, u.email, u.phone_number FROM notifications n JOIN users u ON u.id=n.user_id
+       WHERE n.status='queued' AND n.channel IN ('email','sms','push') ORDER BY n.created_at LIMIT 100`)).rows;
+    let n = 0;
+    for (const r of rows) {
+      try {
+        if (r.channel === 'email' && process.env.RESEND_API_KEY && r.email) {
+          const res = await fetch('https://api.resend.com/emails', {
+            method: 'POST', headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ from: 'Shortlefy <noreply@shortlefy.ng>', to: r.email, subject: r.title, html: r.body }),
+          });
+          if (!res.ok) throw new Error('resend_failed');
+        } else if (r.channel === 'sms' && process.env.TERMII_API_KEY && r.phone_number) {
+          const res = await fetch('https://api.ng.termii.com/api/sms/send', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to: r.phone_number.replace('+', ''), from: 'Shortlefy', sms: String(r.body).slice(0, 160), type: 'plain', channel: 'dnd', api_key: process.env.TERMII_API_KEY }),
+          });
+          if (!res.ok) throw new Error('termii_failed');
+        } else if (r.channel === 'push' && process.env.FCM_SERVER_KEY) {
+          const tok = (await this.db.query(
+            `SELECT data FROM notifications WHERE user_id=$1 AND event='device_registered' ORDER BY created_at DESC LIMIT 1`, [r.user_id])).rows[0];
+          const token = tok?.data?.token;
+          if (!token) throw new Error('no_device_token');
+          const res = await fetch('https://fcm.googleapis.com/fcm/send', {
+            method: 'POST', headers: { Authorization: `key=${process.env.FCM_SERVER_KEY}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to: token, notification: { title: r.title, body: String(r.body).slice(0, 200) } }),
+          });
+          if (!res.ok) throw new Error('fcm_failed');
+        } else {
+          continue; // no key or no recipient — stays queued for a later pass
+        }
+        await this.db.query(`UPDATE notifications SET status='sent' WHERE id=$1`, [r.id]);
+        n++;
+      } catch {
+        await this.db.query(`UPDATE notifications SET status='failed' WHERE id=$1`, [r.id]);
+      }
+    }
+    return n;
+  }
+
+  /** Reconciliation auto-heal (§14.4): for stuck bookings with initiated Paystack
+   *  transactions, verify server-side with the provider; on success, confirm the
+   *  booking exactly like the webhook path. Key-gated: without PAYSTACK_SECRET_KEY
+   *  this only reports (reconciliationReport). */
+  async healStuckBookings(): Promise<number> {
+    if (!process.env.PAYSTACK_SECRET_KEY) return 0;
+    const stuck = (await this.db.query(
+      `SELECT b.*, t.provider_reference FROM bookings b JOIN payment_transactions t ON t.booking_id=b.id
+       WHERE b.status='pending_payment_confirmation' AND t.provider='paystack' AND t.status='initiated' AND b.created_at < now() - interval '30 minutes'`)).rows;
+    let n = 0;
+    for (const b of stuck) {
+      try {
+        const res = await fetch(`https://api.paystack.co/transaction/verify/${b.provider_reference}`, {
+          headers: { Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}` },
+        });
+        if (!res.ok) continue;
+        const j: any = await res.json();
+        if (j?.data?.status !== 'success') continue;
+        const client = await this.db.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(`UPDATE payment_transactions SET status='success', webhook_received_at=now() WHERE provider='paystack' AND provider_reference=$1`, [b.provider_reference]);
+          await client.query(`UPDATE bookings SET status='confirmed', updated_at=now() WHERE id=$1`, [b.id]);
+          const prop = (await client.query(`SELECT owner_profile_id FROM properties WHERE id=$1`, [b.property_id])).rows[0];
+          const { creditForPayment } = require('../common/money');
+          const credited = (await client.query(`SELECT COALESCE(SUM(amount_kobo),0)::bigint s FROM wallet_entries WHERE booking_id=$1 AND entry_type='credit' AND status IN ('pending','available','held')`, [b.id])).rows[0];
+          const tx = (await client.query(`SELECT amount_kobo FROM payment_transactions WHERE provider='paystack' AND provider_reference=$1`, [b.provider_reference])).rows[0];
+          const credit = creditForPayment({ ownerPayoutKobo: Number(b.owner_payout_kobo), totalKobo: Number(b.total_amount_kobo), txAmountKobo: Number(tx.amount_kobo), alreadyCreditedKobo: Number(credited.s) });
+          if (credit > 0) await client.query(`INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status) VALUES ($1,$2,'credit',$3,'pending') ON CONFLICT DO NOTHING`, [prop.owner_profile_id, b.id, credit]);
+          await client.query('COMMIT');
+          n++;
+        } catch { await client.query('ROLLBACK'); } finally { client.release(); }
+      } catch { /* network failure — next pass */ }
+    }
+    return n;
+  }
+
   /** Daily reconciliation (§14.4): flag bookings stuck in pending_payment_confirmation. */
   async reconciliationReport(): Promise<any[]> {
     const { rows } = await this.db.query(
@@ -170,8 +251,7 @@ export class ScheduledJobs {
     return n;
   }
 
-  /** Review nudge: checked-in >24h ago, no review yet, no prior nudge (soft banner fuel). */
-  async sweepReviewNudges(): Promise<number> {
+  /** Review nudge: checked-in >24h ago, no review yet, no prior nudge (soft banner fuel). */  async sweepReviewNudges(): Promise<number> {
     const rows = (await this.db.query(
       `SELECT b.* FROM bookings b WHERE b.status='checked_in' AND b.checked_in_at < now() - interval '24 hours'
         AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.booking_id=b.id)`)).rows;

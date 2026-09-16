@@ -102,10 +102,18 @@ export class PaymentsController {
       if (bk && (bk.status === 'pending_payment_confirmation' || bk.status === 'reserved_unpaid')) {
         await client.query(`UPDATE bookings SET status='confirmed', updated_at=now() WHERE id=$1`, [bk.id]);
         const prop = (await client.query(`SELECT owner_profile_id FROM properties WHERE id=$1`, [bk.property_id])).rows[0];
-        await client.query(
-          `INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status) VALUES ($1,$2,'credit',$3,'pending') ON CONFLICT DO NOTHING`,
-          [prop.owner_profile_id, bk.id, bk.owner_payout_kobo],
-        );
+        // Proportional credit: deposits credit a share of the payout; the balance
+        // payment credits the remainder (never the full payout on part-payment).
+        const { creditForPayment } = require('../common/money');
+        const credited = (await client.query(
+          `SELECT COALESCE(SUM(amount_kobo),0)::bigint s FROM wallet_entries WHERE booking_id=$1 AND entry_type='credit' AND status IN ('pending','available','held')`, [bk.id])).rows[0];
+        const credit = creditForPayment({ ownerPayoutKobo: Number(bk.owner_payout_kobo), totalKobo: Number(bk.total_amount_kobo), txAmountKobo: Number(tx.amount_kobo), alreadyCreditedKobo: Number(credited.s) });
+        if (credit > 0) {
+          await client.query(
+            `INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status) VALUES ($1,$2,'credit',$3,'pending') ON CONFLICT DO NOTHING`,
+            [prop.owner_profile_id, bk.id, credit],
+          );
+        }
         const ownerUser = (await client.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [prop.owner_profile_id])).rows[0];
         const { bookingConfirmationEmail, smsTemplates } = require('../common/emails');
         const guest = (await client.query(`SELECT full_name FROM users WHERE id=$1`, [bk.guest_id])).rows[0];
