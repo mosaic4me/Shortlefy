@@ -93,7 +93,9 @@ export class AdminController {
     const client = await this.db.connect();
     try {
       await client.query('BEGIN');
-      await client.query(`UPDATE disputes SET status='resolved', resolution=$2, resolved_by_admin_id=$3, resolved_at=now() WHERE id=$1`, [id, b.resolution, req.user.sub]);
+      // Status-guarded: concurrent double-resolves collapse to one (rowCount check).
+      const open = (await client.query(`UPDATE disputes SET status='resolved', resolution=$2, resolved_by_admin_id=$3, resolved_at=now() WHERE id=$1 AND status IN ('open','under_review') RETURNING id`, [id, b.resolution, req.user.sub])).rows[0];
+      if (!open) throw new BadRequestException('already_resolved');
       if (b.action === 'release_owner') {
         await client.query(`UPDATE wallet_entries SET status='available', held_reason=NULL, updated_at=now() WHERE booking_id=$1 AND status IN ('held','pending')`, [d.booking_id]);
       } else if (b.action === 'refund_guest_full' || b.action === 'refund_guest_partial') {
@@ -143,11 +145,18 @@ export class AdminController {
     const bk = (await this.db.query(`SELECT b.*, p.owner_profile_id FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1`, [id])).rows[0];
     if (!bk || bk.status !== 'confirmed' || bk.checked_in_at) throw new BadRequestException('not_checkinable');
     const { splitLongStayPayout } = require('../common/money');
-    const { rows } = await this.db.query(`UPDATE bookings SET status='checked_in', checked_in_at=now(), checked_in_method='support_manual', updated_at=now() WHERE id=$1 RETURNING *`, [id]);
+    const { rows } = await this.db.query(`UPDATE bookings SET status='checked_in', checked_in_at=now(), checked_in_method='support_manual', updated_at=now() WHERE id=$1 AND status='confirmed' AND checked_in_at IS NULL RETURNING *`, [id]);
+    if (!rows[0]) throw new BadRequestException('not_checkinable');
     const chunks = splitLongStayPayout(Number(bk.owner_payout_kobo), Number(bk.nights));
-    for (let i = 0; i < chunks.length; i++) {
-      await this.db.query(`INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status, available_at) VALUES ($1,$2,'credit',$3,'pending', now() + ($4 || ' hours')::interval) ON CONFLICT DO NOTHING`, [bk.owner_profile_id, id, chunks[i], String(24 + i * 28 * 24)]);
-    }
+    const placeholders = chunks.map((_: number, i: number) => `($${3 + i}, ${24 + i * 28 * 24})`).join(',');
+    await this.db.query(
+      `INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status, available_at)
+       SELECT $1, $2, 'credit', v.amt, 'pending', now() + (v.hrs || ' hours')::interval
+       FROM (VALUES ${placeholders}) AS v(amt, hrs)
+       WHERE NOT EXISTS (SELECT 1 FROM wallet_entries w WHERE w.booking_id=$2 AND w.entry_type='credit' AND w.status IN ('pending','available','held'))
+       ON CONFLICT DO NOTHING`,
+      [bk.owner_profile_id, id, ...chunks],
+    );
     await this.db.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'booking.support_checkin','bookings',$2,'{}')`, [req.user.sub, id]);
     return rows[0];
   }
@@ -327,8 +336,7 @@ export class AdminController {
       const bk = (await client.query(`SELECT * FROM bookings WHERE id=$1`, [id])).rows[0];
       if (!bk || bk.status !== 'pending_payment_confirmation') throw new BadRequestException('not_stuck');
       await client.query(`UPDATE bookings SET status='confirmed', updated_at=now() WHERE id=$1`, [id]);
-      const prop = (await client.query(`SELECT owner_profile_id FROM properties WHERE id=$1`, [bk.property_id])).rows[0];
-      await client.query(`INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status) VALUES ($1,$2,'credit',$3,'pending') ON CONFLICT DO NOTHING`, [prop.owner_profile_id, id, bk.owner_payout_kobo]);
+      // No wallet insert here: entries seed only at check-in (single seeding point).
       await client.query(`INSERT INTO admin_audit_log (admin_user_id, action, target_table, target_id, metadata) VALUES ($1,'booking.manual_confirm','bookings',$2,$3)`, [req.user.sub, id, JSON.stringify(b)]);
       await client.query('COMMIT');
       return { ok: true };

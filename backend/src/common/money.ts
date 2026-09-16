@@ -12,16 +12,8 @@ export function formatNaira(kobo: number): string {
   return `₦${(kobo / KOBO_PER_NAIRA).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/** Wallet credit for a single successful payment (§4.2/§14.1): full bookings credit
- *  the whole payout; deposit bookings credit proportionally to the amount received
- *  (never the full payout on a part-payment), balance payments credit the remainder. */
-export function creditForPayment(args: { ownerPayoutKobo: number; totalKobo: number; txAmountKobo: number; alreadyCreditedKobo?: number }): number {
-  const { ownerPayoutKobo, totalKobo, txAmountKobo, alreadyCreditedKobo = 0 } = args;
-  if (![ownerPayoutKobo, totalKobo, txAmountKobo, alreadyCreditedKobo].every((v) => Number.isInteger(v) && v >= 0)) throw new Error('invalid_money_input');
-  if (totalKobo <= 0) throw new Error('invalid_money_input');
-  const share = Math.round((ownerPayoutKobo * txAmountKobo) / totalKobo);
-  return Math.max(0, Math.min(share, ownerPayoutKobo - alreadyCreditedKobo));
-}
+/** Deposit split (§4.4): owner-configured 20–50% at booking, balance auto-charged
+ *  `balanceDueDaysBefore` days pre-check-in. Integer math throughout. */
 export function computeDeposit(totalKobo: number, depositPct: number): { deposit: number; balance: number } {
   if (!Number.isInteger(totalKobo) || totalKobo <= 0) throw new Error('invalid_money_input');
   if (!Number.isInteger(depositPct) || depositPct < 20 || depositPct > 50) throw new Error('deposit_20_50');

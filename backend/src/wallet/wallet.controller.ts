@@ -107,9 +107,17 @@ export class WalletController {
           remaining = 0;
         }
       }
-      const w = (await client.query(
-        `INSERT INTO withdrawals (owner_profile_id, bank_account_id, amount_kobo, provider, idempotency_key, status) VALUES ($1,$2,$3,$4,$5,'pending') RETURNING *`,
-        [o.id, bank.id, b.amount_kobo, b.provider ?? 'paystack', key])).rows[0];
+      let w;
+      try {
+        w = (await client.query(
+          `INSERT INTO withdrawals (owner_profile_id, bank_account_id, amount_kobo, provider, idempotency_key, status) VALUES ($1,$2,$3,$4,$5,'pending') RETURNING *`,
+          [o.id, bank.id, b.amount_kobo, b.provider ?? 'paystack', key])).rows[0];
+      } catch (e: any) {
+        // Idempotency-key race: a concurrent identical request won — return its row.
+        if (String(e?.code) !== '23505') throw e;
+        await client.query('ROLLBACK');
+        return (await this.db.query(`SELECT * FROM withdrawals WHERE idempotency_key=$1`, [key])).rows[0];
+      }
       await client.query('COMMIT');
       // Execute transfer outside tx (provider call). Stub when no live key — stays pending, operator runs transfer.
       const provider = (b.provider ?? 'paystack') as 'paystack' | 'monnify';

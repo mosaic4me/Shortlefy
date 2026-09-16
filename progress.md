@@ -4,9 +4,9 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 14):** backend `tsc --noEmit` clean, `nest build` ok,
-`jest` 94/94 pass. Migrations 002→010 ship in migrate script — still NOT run against live PG.
-No Dart changes this session (all fixes server-side).
+**Verified baseline (2026-09-16, session 15):** backend `tsc --noEmit` clean, `nest build` ok,
+`jest` 99/99 pass. Migrations 002→010 ship in migrate script — still NOT run against live PG.
+Session-15 changes are server-side (+ receipt formatting in Trips).
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
@@ -146,6 +146,11 @@ No Dart changes this session (all fixes server-side).
 - [x] Queued sender: email/sms/push rows dispatch when live keys exist (recipient-resolved), else stay queued; runs on reminders schedule
 - [x] Provider auto-heal: stuck Paystack txs verified server-side and confirmed like the webhook path (key-gated, else report-only)
 - [x] 8 session-14 tests pass
+## Session 15 — concurrency audit (verified)
+- [x] **Double-credit eliminated**: confirm-time credits + check-in seeds both wrote payout rows (pending balances showed ~2×, release paid twice) — now check-in is the single guarded seeding point (balance-due sweep guarantees total-paid == total-owed by then)
+- [x] Webhook retries collapse: only the delivery that flips the booking confirms/notifies/credits-once
+- [x] Transfer success/fail transition once each; failure re-credits once; dispute double-resolve blocked (`already_resolved`); withdraw key race returns winner; sweep + approve/decline collapse on decided rows
+- [x] 5 session-15 contracts pass (renamed session14 file: single-seeding, FIFO, race guards, dispatch/heal)
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 

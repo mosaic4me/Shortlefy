@@ -1,45 +1,74 @@
-import { creditForPayment } from '../src/common/money';
+import { computeDeposit } from '../src/common/money';
 
-// Session 14: money-correctness fixes — FIFO withdraw, extension take rate,
-// proportional credit, queued dispatch, provider auto-heal.
-describe('proportional wallet credit (§4.2/§14.1)', () => {
-  test('full payment credits whole payout; deposit credits its share', () => {
-    expect(creditForPayment({ ownerPayoutKobo: 7040000, totalKobo: 8400000, txAmountKobo: 8400000 })).toBe(7040000);
-    // 30% deposit of 8.4m = 2.52m → credit = 7040000 * 2520000/8400000 = 2112000
-    expect(creditForPayment({ ownerPayoutKobo: 7040000, totalKobo: 8400000, txAmountKobo: 2520000 })).toBe(2112000);
+// Session 14: money-correctness — single wallet-seeding point (check-in only),
+// FIFO withdraw, extension take rate, queued dispatch, provider auto-heal,
+// retry/race guards on every money transition.
+const fs = require('fs');
+const path = require('path');
+const read = (f: string) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+
+describe('single wallet-seeding point (§4.2)', () => {
+  test('webhook/heal/manual confirm NEVER insert wallet credits (check-in seeds once)', () => {
+    const pay = read('src/payments/payments.controller.ts');
+    // Failure re-credits use entry_type 'adjustment' (allowed); 'credit' rows seed only at check-in.
+    expect(pay).not.toContain(`'credit',$3,'pending'`);
+    expect(pay).not.toContain(`'credit', $3`);
+    expect(pay).toContain('Single wallet-seeding point');
+    const jobs = read('src/jobs/scheduled.jobs.ts');
+    expect(jobs).not.toContain('INSERT INTO wallet_entries');
+    const adm = read('src/admin/admin.controller.ts');
+    expect(adm).not.toContain(`VALUES ($1,$2,'credit',$3,'pending')`);
   });
-  test('balance payment credits only the remainder (never double-credit)', () => {
-    expect(creditForPayment({ ownerPayoutKobo: 7040000, totalKobo: 8400000, txAmountKobo: 5880000, alreadyCreditedKobo: 2112000 })).toBe(4928000);
-    expect(creditForPayment({ ownerPayoutKobo: 7040000, totalKobo: 8400000, txAmountKobo: 5880000, alreadyCreditedKobo: 7040000 })).toBe(0);
+  test('retried webhooks cannot re-confirm (flipped-row gate)', () => {
+    expect(read('src/payments/payments.controller.ts')).toContain(`RETURNING id`);
+    expect(read('src/payments/payments.controller.ts')).toContain(`if (bk && flipped)`);
   });
-  test('webhook handler uses proportional credit', () => {
-    const fs = require('fs');
-    const path = require('path');
-    expect(fs.readFileSync(path.join(__dirname, '..', 'src', 'payments', 'payments.controller.ts'), 'utf8')).toContain('creditForPayment');
+  test('check-in seeds guarded multi-chunk insert (double-tap safe)', () => {
+    const src = read('src/bookings/bookings.controller.ts');
+    expect(src).toContain('FROM (VALUES');
+    expect(src).toContain(`w.entry_type='credit'`);
   });
 });
 
 describe('FIFO withdrawal (partial preserves remainder)', () => {
-  const fs = require('fs');
-  const path = require('path');
   test('split-entry logic debits oldest-first without wiping', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'wallet', 'wallet.controller.ts'), 'utf8');
+    const src = read('src/wallet/wallet.controller.ts');
     expect(src).toContain('ORDER BY created_at FOR UPDATE');
     expect(src).toContain(`amount_kobo=$2`);
     expect(src).not.toContain('WITH spend AS');
   });
+  test('idempotency-key race returns the winning row', () => {
+    expect(read('src/wallet/wallet.controller.ts')).toContain(`'23505'`);
+  });
   test('extension booking computes commission + service (take rate intact)', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'bookings', 'bookings.controller.ts'), 'utf8');
+    const src = read('src/bookings/bookings.controller.ts');
     expect(src).toContain('extraNights');
     expect(src).toContain('t.commission');
     expect(src).not.toContain('nightly_rate_kobo * ($3::date - check_out_date)');
   });
+  test('deposit math helper intact', () => {
+    expect(computeDeposit(8400000, 30)).toEqual({ deposit: 2520000, balance: 5880000 });
+  });
+});
+
+describe('retry-safe resolutions + sweeps', () => {
+  test('transfer success/fail transition once; failure re-credits once', () => {
+    const src = read('src/payments/payments.controller.ts');
+    expect(src).toContain(`AND status='pending' RETURNING id`);
+  });
+  test('dispute resolve collapses concurrent doubles; sweep cancels once', () => {
+    const adm = read('src/admin/admin.controller.ts');
+    expect(adm).toContain('already_resolved');
+    const jobs = read('src/jobs/scheduled.jobs.ts');
+    expect(jobs).toContain(`AND status='confirmed' RETURNING id`);
+  });
+  test('approve/decline collapse on already-decided requests', () => {
+    expect(read('src/bookings/bookings.controller.ts')).toContain(`AND status='reserved_unpaid' RETURNING *`);
+  });
 });
 
 describe('queued dispatch + provider auto-heal (§14.4/§16)', () => {
-  const fs = require('fs');
-  const path = require('path');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'jobs', 'scheduled.jobs.ts'), 'utf8');
+  const src = read('src/jobs/scheduled.jobs.ts');
   test('dispatch sends per-channel only with live keys', () => {
     expect(src).toContain('dispatchQueued');
     expect(src).toContain('api.resend.com/emails');
@@ -52,6 +81,6 @@ describe('queued dispatch + provider auto-heal (§14.4/§16)', () => {
     expect(src).toContain(`status='confirmed'`);
   });
   test('both run on the reminders schedule', () => {
-    expect(fs.readFileSync(path.join(__dirname, '..', 'src', 'jobs', 'jobs.module.ts'), 'utf8')).toContain('healStuckBookings');
+    expect(read('src/jobs/jobs.module.ts')).toContain('healStuckBookings');
   });
 });

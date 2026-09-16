@@ -121,13 +121,18 @@ export class BookingsController {
       `UPDATE bookings SET status='checked_in', checked_in_at=now(), checked_in_method=$2, updated_at=now() WHERE id=$1 RETURNING *`, [id, b.method ?? method]);
     // Seed wallet pending entries with available_at = checked_in + 24h for the
     // first chunk, +28d per further chunk for 28+ night stays (§4.3 long-stay rule).
+    // Single guarded INSERT: concurrent double-taps seed exactly once (NOT EXISTS
+    // evaluated once for the whole chunk set, not per chunk).
     const chunks = splitLongStayPayout(Number(bk.owner_payout_kobo), Number(bk.nights));
-    for (let i = 0; i < chunks.length; i++) {
-      await this.db.query(
-        `INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status, available_at)
-         VALUES ($1,$2,'credit',$3,'pending', now() + ($4 || ' hours')::interval)
-         ON CONFLICT DO NOTHING`, [bk.owner_profile_id, id, chunks[i], String(24 + i * 28 * 24)]);
-    }
+    const placeholders = chunks.map((_, i) => `($${3 + i}, ${24 + i * 28 * 24})`).join(',');
+    await this.db.query(
+      `INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status, available_at)
+       SELECT $1, $2, 'credit', v.amt, 'pending', now() + (v.hrs || ' hours')::interval
+       FROM (VALUES ${placeholders}) AS v(amt, hrs)
+       WHERE NOT EXISTS (SELECT 1 FROM wallet_entries w WHERE w.booking_id=$2 AND w.entry_type='credit' AND w.status IN ('pending','available','held'))
+       ON CONFLICT DO NOTHING`,
+      [bk.owner_profile_id, id, ...chunks],
+    );
     return rows[0];
   }
 
@@ -140,7 +145,9 @@ export class BookingsController {
     const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
     if (!owner || owner.id !== bk.owner_profile_id) throw new ForbiddenException('not_your_listing');
     if (bk.status !== 'reserved_unpaid') throw new BadRequestException('not_pending_request');
-    const { rows } = await this.db.query(`UPDATE bookings SET owner_decision='approved', owner_decided_at=now(), updated_at=now() WHERE id=$1 RETURNING *`, [id]);
+    const { rows } = await this.db.query(
+      `UPDATE bookings SET owner_decision='approved', owner_decided_at=now(), updated_at=now() WHERE id=$1 AND status='reserved_unpaid' RETURNING *`, [id]);
+    if (!rows[0]) throw new BadRequestException('not_pending_request');
     await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','request_approved','Request approved','The owner approved your request — complete payment before the countdown ends.','sent')`, [bk.guest_id]);
     return rows[0];
   }
@@ -152,7 +159,9 @@ export class BookingsController {
     const owner = (await this.db.query(`SELECT id FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
     if (!owner || owner.id !== bk.owner_profile_id) throw new ForbiddenException('not_your_listing');
     if (bk.status !== 'reserved_unpaid') throw new BadRequestException('not_pending_request');
-    const { rows } = await this.db.query(`UPDATE bookings SET status='cancelled_by_owner', owner_decision='declined', owner_decided_at=now(), updated_at=now() WHERE id=$1 RETURNING *`, [id]);
+    const { rows } = await this.db.query(
+      `UPDATE bookings SET status='cancelled_by_owner', owner_decision='declined', owner_decided_at=now(), updated_at=now() WHERE id=$1 AND status='reserved_unpaid' RETURNING *`, [id]);
+    if (!rows[0]) throw new BadRequestException('not_pending_request');
     return rows[0];
   }
 

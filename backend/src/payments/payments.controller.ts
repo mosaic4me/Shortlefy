@@ -97,23 +97,21 @@ export class PaymentsController {
     const client = await this.db.connect();
     try {
       await client.query('BEGIN');
-      await client.query(`UPDATE payment_transactions SET status='success', webhook_received_at=now(), raw_payload=$2 WHERE id=$1 AND status='initiated'`, [tx.id, event]);
+      const updated = await client.query(`UPDATE payment_transactions SET status='success', webhook_received_at=now(), raw_payload=$2 WHERE id=$1 AND status='initiated'`, [tx.id, event]);
+      void updated;
       const bk = (await client.query(`SELECT * FROM bookings WHERE id=$1`, [tx.booking_id])).rows[0];
-      if (bk && (bk.status === 'pending_payment_confirmation' || bk.status === 'reserved_unpaid')) {
-        await client.query(`UPDATE bookings SET status='confirmed', updated_at=now() WHERE id=$1`, [bk.id]);
+      // Provider retries redeliver webhooks normally: only the first delivery that
+      // flips the booking out of a pre-confirm state may credit the wallet.
+      const flipped = (await client.query(
+        `UPDATE bookings SET status='confirmed', updated_at=now() WHERE id=$1 AND status IN ('reserved_unpaid','pending_payment_confirmation') RETURNING id`,
+        [tx.booking_id])).rows[0];
+      if (bk && flipped) {
+        // Single wallet-seeding point (§4.2): entries are created ONLY at check-in
+        // (guarded, with available_at = checked_in + 24h per chunk). Crediting here
+        // too would double-count — and for deposit bookings it would over-credit
+        // money not yet paid (balance is enforced pre-check-in by the due sweep,
+        // so by check-in time total paid always equals total owed).
         const prop = (await client.query(`SELECT owner_profile_id FROM properties WHERE id=$1`, [bk.property_id])).rows[0];
-        // Proportional credit: deposits credit a share of the payout; the balance
-        // payment credits the remainder (never the full payout on part-payment).
-        const { creditForPayment } = require('../common/money');
-        const credited = (await client.query(
-          `SELECT COALESCE(SUM(amount_kobo),0)::bigint s FROM wallet_entries WHERE booking_id=$1 AND entry_type='credit' AND status IN ('pending','available','held')`, [bk.id])).rows[0];
-        const credit = creditForPayment({ ownerPayoutKobo: Number(bk.owner_payout_kobo), totalKobo: Number(bk.total_amount_kobo), txAmountKobo: Number(tx.amount_kobo), alreadyCreditedKobo: Number(credited.s) });
-        if (credit > 0) {
-          await client.query(
-            `INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status) VALUES ($1,$2,'credit',$3,'pending') ON CONFLICT DO NOTHING`,
-            [prop.owner_profile_id, bk.id, credit],
-          );
-        }
         const ownerUser = (await client.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [prop.owner_profile_id])).rows[0];
         const { bookingConfirmationEmail, smsTemplates } = require('../common/emails');
         const guest = (await client.query(`SELECT full_name FROM users WHERE id=$1`, [bk.guest_id])).rows[0];
@@ -158,16 +156,21 @@ export class PaymentsController {
     if (!w) return { ok: false };
     const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [w.owner_profile_id])).rows[0];
     if (ok) {
-      await this.db.query(`UPDATE withdrawals SET status='success', completed_at=now() WHERE id=$1`, [w.id]);
-      await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','withdrawal_success','Withdrawal sent','Your withdrawal completed successfully.','sent')`, [ownerUser.user_id]);
+      const done = (await this.db.query(`UPDATE withdrawals SET status='success', completed_at=now() WHERE id=$1 AND status='pending' RETURNING id`, [w.id])).rows[0];
+      if (done) await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','withdrawal_success','Withdrawal sent','Your withdrawal completed successfully.','sent')`, [ownerUser.user_id]);
     } else {
       const client = await this.db.connect();
       try {
         await client.query('BEGIN');
-        await client.query(`UPDATE withdrawals SET status='failed', failure_reason=$2, completed_at=now() WHERE id=$1`, [w.id, String(body?.reason ?? 'transfer_failed')]);
-        await client.query(`INSERT INTO wallet_entries (owner_profile_id, entry_type, amount_kobo, status) VALUES ($1,'adjustment',$2,'available')`, [w.owner_profile_id, w.amount_kobo]);
+        // Conditional: only the first failure transitions out of pending (retry-safe).
+        const failed = (await client.query(
+          `UPDATE withdrawals SET status='failed', failure_reason=$2, completed_at=now() WHERE id=$1 AND status='pending' RETURNING id`,
+          [w.id, String(body?.reason ?? body?.data?.reason ?? 'transfer_failed')])).rows[0];
+        if (failed) {
+          await client.query(`INSERT INTO wallet_entries (owner_profile_id, entry_type, amount_kobo, status) VALUES ($1,'adjustment',$2,'available')`, [w.owner_profile_id, w.amount_kobo]);
+          await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','withdrawal_failed','Withdrawal failed','Your withdrawal failed and the amount was returned to available balance.','sent')`, [ownerUser.user_id]);
+        }
         await client.query('COMMIT');
-        await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','withdrawal_failed','Withdrawal failed','Your withdrawal failed and the amount was returned to available balance.','sent')`, [ownerUser.user_id]);
       } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
     }
     return { ok: true };

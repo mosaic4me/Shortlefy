@@ -72,7 +72,9 @@ class _TState extends ConsumerState<TripsScreen> {
     if (!mounted) return;
     showDialog(context: context, builder: (ctx) => AlertDialog(
       title: Text('Receipt ${r['booking_code']}'),
-      content: Text('${r['property']} · ${r['city']}\n${r['check_in']} → ${r['check_out']} · ${r['nights']} nights\nTotal: ${r['total_amount_kobo']} kobo\nPayments: ${(r['payments'] as List).length}'),
+      content: Text('${r['property']} · ${r['city']}\n${r['check_in']} → ${r['check_out']} · ${r['nights']} nights\n'
+        'Nightly ${formatKobo(r['nightly_rate_kobo'] ?? 0)} · cleaning ${formatKobo(r['cleaning_fee_kobo'] ?? 0)} · service ${formatKobo(r['service_fee_kobo'] ?? 0)}\n'
+        'Total ${formatKobo(r['total_amount_kobo'] ?? 0)}\nPayments: ${(r['payments'] as List).length}'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
     ));
   }

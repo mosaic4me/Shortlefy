@@ -86,7 +86,9 @@ export class ScheduledJobs {
     let n = 0;
     for (const b of due) {
       // No live charge path without provider keys: cancel + reverse ledger.
-      await this.db.query(`UPDATE bookings SET status='cancelled_by_guest', updated_at=now() WHERE id=$1`, [b.id]);
+      // Status-filtered so concurrent sweep passes collapse to one.
+      const cancelled = (await this.db.query(`UPDATE bookings SET status='cancelled_by_guest', updated_at=now() WHERE id=$1 AND status='confirmed' RETURNING id`, [b.id])).rows[0];
+      if (!cancelled) continue;
       await this.db.query(`UPDATE wallet_entries SET status='reversed', updated_at=now() WHERE booking_id=$1 AND status IN ('pending','held')`, [b.id]);
       await this.db.query(`INSERT INTO notifications (user_id, channel, event, title, body, status) VALUES ($1,'in_app','booking_cancelled','Balance unpaid','Your remaining balance failed and the booking auto-cancelled per policy.','sent')`, [b.guest_id]);
       n++;
@@ -161,13 +163,9 @@ export class ScheduledJobs {
         try {
           await client.query('BEGIN');
           await client.query(`UPDATE payment_transactions SET status='success', webhook_received_at=now() WHERE provider='paystack' AND provider_reference=$1`, [b.provider_reference]);
-          await client.query(`UPDATE bookings SET status='confirmed', updated_at=now() WHERE id=$1`, [b.id]);
-          const prop = (await client.query(`SELECT owner_profile_id FROM properties WHERE id=$1`, [b.property_id])).rows[0];
-          const { creditForPayment } = require('../common/money');
-          const credited = (await client.query(`SELECT COALESCE(SUM(amount_kobo),0)::bigint s FROM wallet_entries WHERE booking_id=$1 AND entry_type='credit' AND status IN ('pending','available','held')`, [b.id])).rows[0];
-          const tx = (await client.query(`SELECT amount_kobo FROM payment_transactions WHERE provider='paystack' AND provider_reference=$1`, [b.provider_reference])).rows[0];
-          const credit = creditForPayment({ ownerPayoutKobo: Number(b.owner_payout_kobo), totalKobo: Number(b.total_amount_kobo), txAmountKobo: Number(tx.amount_kobo), alreadyCreditedKobo: Number(credited.s) });
-          if (credit > 0) await client.query(`INSERT INTO wallet_entries (owner_profile_id, booking_id, entry_type, amount_kobo, status) VALUES ($1,$2,'credit',$3,'pending') ON CONFLICT DO NOTHING`, [prop.owner_profile_id, b.id, credit]);
+          // Wallet seeding happens only at check-in (single seeding point) — heal
+          // only repairs the payment/booking states, never credits directly.
+          await client.query(`UPDATE bookings SET status='confirmed', updated_at=now() WHERE id=$1 AND status='pending_payment_confirmation'`, [b.id]);
           await client.query('COMMIT');
           n++;
         } catch { await client.query('ROLLBACK'); } finally { client.release(); }
