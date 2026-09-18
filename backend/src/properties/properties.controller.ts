@@ -53,7 +53,9 @@ export class PropertiesController {
         ROUND(ST_Y(p.geo_point::geometry)::numeric, 2) AS approx_lat,
         ROUND(ST_X(p.geo_point::geometry)::numeric, 2) AS approx_lng,
         (SELECT url FROM property_media m WHERE m.property_id=p.id AND m.is_cover=true LIMIT 1) AS cover_url,
-        (SELECT url FROM property_media m WHERE m.property_id=p.id ORDER BY display_order LIMIT 1) AS first_photo
+        (SELECT url FROM property_media m WHERE m.property_id=p.id ORDER BY display_order LIMIT 1) AS first_photo,
+        (SELECT media_type FROM property_media m WHERE m.property_id=p.id ORDER BY display_order LIMIT 1) AS first_media_type,
+        COALESCE((SELECT array_agg(a.code) FROM property_amenities pa JOIN amenities a ON a.id=pa.amenity_id WHERE pa.property_id=p.id), '{}') AS amenity_codes
        FROM properties p JOIN locations l ON l.id=p.location_id WHERE ${where}
        ORDER BY (CASE WHEN EXISTS (SELECT 1 FROM curated_collection_properties c WHERE c.property_id=p.id) THEN 0 ELSE 1 END),
         ${sortKey} LIMIT 50`, params);

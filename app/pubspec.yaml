@@ -15,7 +15,9 @@ dependencies:
   socket_io_client: ^2.0.3
   google_maps_flutter: ^2.6.1
   google_sign_in: ^6.2.1
+  sign_in_with_apple: ^6.1.1
   image_picker: ^1.0.8
+  shared_preferences: ^2.3.2
   shortlefy_ui:
     path: ../packages/shortlefy_ui
 dev_dependencies:

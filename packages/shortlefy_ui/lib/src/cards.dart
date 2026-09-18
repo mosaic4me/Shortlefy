@@ -1,20 +1,45 @@
 import 'package:flutter/material.dart';
 import 'colors.dart';
 
+/// Amenity code → glyph mapping for result-card affordances (§7.2: shown only
+/// when the amenity is present on the property, never greyed out).
+IconData? amenityGlyph(String code) {
+  switch (code) {
+    case 'wifi':
+      return Icons.wifi;
+    case 'pool_shared':
+    case 'pool_private':
+      return Icons.pool;
+    case 'gym':
+      return Icons.fitness_center;
+    case 'ac':
+      return Icons.ac_unit;
+    case 'security_24h':
+      return Icons.shield;
+    case 'power_24h':
+      return Icons.bolt;
+    default:
+      return null;
+  }
+}
+
 /// Editorial property card (guest discovery) + dense stat card (owner dashboard).
 class PropertyCard extends StatelessWidget {
   final String title;
   final String neighborhood;
   final String priceLabel;
   final String? imageUrl;
+  final bool isVideo;
+  final List<String> amenityCodes;
   final double? rating;
   final int? reviewCount;
   final String bookingModeLabel;
   final VoidCallback? onTap;
-  const PropertyCard({super.key, required this.title, required this.neighborhood, required this.priceLabel, this.imageUrl, this.rating, this.reviewCount, this.bookingModeLabel = 'Instant Book', this.onTap});
+  const PropertyCard({super.key, required this.title, required this.neighborhood, required this.priceLabel, this.imageUrl, this.isVideo = false, this.amenityCodes = const [], this.rating, this.reviewCount, this.bookingModeLabel = 'Instant Book', this.onTap});
 
   @override
   Widget build(BuildContext context) {
+    final glyphs = [for (final c in amenityCodes) amenityGlyph(c)].whereType<IconData>().take(3).toList();
     return GestureDetector(
       onTap: onTap,
       child: Card(
@@ -27,9 +52,17 @@ class PropertyCard extends StatelessWidget {
           children: [
             AspectRatio(
               aspectRatio: 16 / 10,
-              child: imageUrl != null
-                  ? Image.network(imageUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: ShortlefyColors.bone))
-                  : Container(color: ShortlefyColors.bone),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  imageUrl != null && !isVideo
+                      ? Image.network(imageUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: ShortlefyColors.bone))
+                      : Container(color: ShortlefyColors.bone, child: const Icon(Icons.photo, color: Colors.white70, size: 40)),
+                  // Reel thumbnail: play badge instead of a broken video frame (§7.2).
+                  if (isVideo)
+                    const Positioned(right: 10, bottom: 10, child: CircleAvatar(backgroundColor: Colors.black54, child: Icon(Icons.play_arrow, color: Colors.white))),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.all(14),
@@ -43,7 +76,8 @@ class PropertyCard extends StatelessWidget {
                     children: [
                       Text(priceLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
                       const Spacer(),
-                      if (rating != null) Text('★ ${rating!.toStringAsFixed(1)} (${reviewCount ?? 0})'),
+                      for (final g in glyphs) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(g, size: 16, color: ShortlefyColors.deepGold)),
+                      if (rating != null) Padding(padding: const EdgeInsets.only(left: 6), child: Text('★ ${rating!.toStringAsFixed(1)} (${reviewCount ?? 0})')),
                     ],
                   ),
                   const SizedBox(height: 6),

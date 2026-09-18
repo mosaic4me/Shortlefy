@@ -156,7 +156,8 @@ class _TState extends ConsumerState<TripsScreen> {
           for (final t in filtered) Card(child: ListTile(
             title: Text(t['booking_code'] ?? ''),
             subtitle: Text('${t['status']} · ${formatKobo(t['total_amount_kobo'] ?? 0)}${t['payment_mode'] == 'deposit' ? ' · deposit ${formatKobo(t['deposit_amount_kobo'] ?? 0)}' : ''}'
-              '${(t['status'] == 'reserved_unpaid' && t['reservation_expires_at'] != null) ? '\nHold expires: ${t['reservation_expires_at']}' : ''}'),
+              '${(t['status'] == 'reserved_unpaid' && t['reservation_expires_at'] != null) ? '\nHold expires: ${t['reservation_expires_at']}' : ''}'
+              '${t['status'] == 'reserved_unpaid' ? (t['owner_decision'] == 'approved' ? '\nOwner approved — complete payment now.' : '\nAwaiting owner approval.') : ''}'),
             trailing: (t['status'] == 'confirmed' || t['status'] == 'checked_in' || (t['status'] as String).startsWith('reserved') || t['status'] == 'pending_payment_confirmation')
                 ? Row(mainAxisSize: MainAxisSize.min, children: [
                     TextButton(onPressed: () => _stayDetails(Map<String, dynamic>.from(t)), child: const Text('Stay details')),

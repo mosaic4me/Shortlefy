@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import '../core/providers.dart';
 
 // Auth (§7.1): phone + OTP (primary), email/password, signup with NDPA consent.
@@ -49,8 +50,15 @@ class _AuthState extends ConsumerState<AuthScreen> {
     } catch (e) { setState(() => err = '$e'); }
   }
 
-  // Google sign-in (google_sign_in). Authored-UNVERIFIED until `flutter pub get` +
-  // OAuth client IDs exist; server verifies the id_token (aud gate).
+  // Apple sign-in. Authored-UNVERIFIED until `flutter pub get` +
+  // Services ID exists; server verifies the identityToken (aud gate).
+  Future<void> _apple() async {
+    try {
+      final cred = await SignInWithApple.getAppleIDCredential(scopes: [AppleIDAuthorizationScopes.email]);
+      final r = await ref.read(apiProvider).post('/auth/apple', {'identity_token': cred.identityToken});
+      _authed(r['access_token']);
+    } catch (e) { setState(() => err = '$e'); }
+  }
   Future<void> _google() async {
     try {
       final accounts = GoogleSignIn(scopes: ['email']);
@@ -82,6 +90,8 @@ class _AuthState extends ConsumerState<AuthScreen> {
         const Divider(),
         const Text('Social (needs platform OAuth config — see BUILD_LOG)'),
         ShortlefyButton(label: 'Continue with Google', onPressed: _google, primary: false),
+        const SizedBox(height: 8),
+        ShortlefyButton(label: 'Continue with Apple', onPressed: _apple, primary: false),
       ]),
     );
   }

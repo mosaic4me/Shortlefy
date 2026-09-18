@@ -18,8 +18,11 @@ describe('search completeness (§7.2 filter sheet)', () => {
   test('bathrooms + rating + all-amenities filters', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'properties', 'properties.controller.ts'), 'utf8');
     expect(src).toContain('min_bathrooms');
+    expect(src).toContain('min_bedrooms');
     expect(src).toContain('min_rating');
     expect(src).toContain('property_amenities pa WHERE');
+    expect(src).toContain('amenity_codes');
+    expect(src).toContain('first_media_type');
   });
   test('locations autocomplete + owner property list', () => {
     const props = fs.readFileSync(path.join(__dirname, '..', 'src', 'properties', 'properties.controller.ts'), 'utf8');

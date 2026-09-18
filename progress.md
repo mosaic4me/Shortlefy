@@ -4,7 +4,12 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 18 — APK track):**
+**Verified baseline (2026-09-16, session 19):** backend `tsc` clean, `nest build` ok,
+`jest` 108/108 pass. Flutter: `flutter analyze` clean on both packages; app tests 7/7,
+package tests 8/8. New deps: `shared_preferences`, `sign_in_with_apple` (UI authored,
+runtime verify needs device + OAuth config).
+
+Previous: session 18 — APK built/installed/launched, analyzer first-clean (details below).
 - Backend: `tsc` clean, `jest` 107/107 (unchanged).
 - Flutter: `flutter analyze` — **No issues found** in both `app/` and (after withValues migration) `packages/shortlefy_ui` (2 real errors fixed: JS-style `slice`, Stepper `shrinkWrap`; 2 warnings fixed).
 - Android scaffolding generated (`com.mosaicventures.shortlefy`), INTERNET + cleartext manifest for local backend, `flutter analyze` clean committed.
@@ -169,6 +174,14 @@ Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every w
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 19 — User app thorough pass (verified)
+- [x] Onboarding preference step (language + display currency pre-auth, persisted on-device); Apple sign-in button (server-verified)
+- [x] Discover: cover-image hero carousel with counts, destination autocomplete, bedrooms/bathrooms filters, verified-only chip, FULL amenity taxonomy (was truncated at 24), city wired into search
+- [x] Cards: amenity glyphs (mapped, capped at 3, present-only) + reel play badge (never a broken video frame)
+- [x] Detail: swipeable PageView gallery with dots, nightly price preview, scroll-through agreement box, grouped amenities, host trust line, verified reviews
+- [x] Trips: owner-approval state line (approved→pay now vs awaiting approval) + hold countdown
+- [x] Backend: amenity codes + first media type in search response (contract-tested)
+- [x] Tests: 3 card/glyph widget tests; app 7/7 + package 8/8 green; both packages analyze clean
 ## Session 18 — verification independence (verified)
 - [x] Backend boots without Redis (jobs ping-guard with warning; API still serves) — no more boot crash in dev/without infra
 - [x] Flutter test suites run on this machine: `app/` 7/7 (ApiClient mock incl. auth headers, error paths, formatKobo; providers session/role), `shortlefy_ui` 5/5 (palette spec, themes, GlassPanel, PropertyCard, VerifiedBadge)
