@@ -177,6 +177,11 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 25 — freshness proof + live-demo readiness (verified)
+- [x] Installed binary forensically checked: v1.0.0 (build 2001) timestamp matches last install — binary was NEVER stale; the "old display" was empty states with no backend data + inner screens needing live accounts
+- [x] Version bumped to 1.0.1+2 so freshness is provable on-device via dumpsys
+- [x] Fresh arm64 built (1.0.1+2) and on disk — install blocked: phone dropped off WiFi adb mid-session
+- [x] Live-demo runbook ready: backend healthy, 3 active listings + 1 booking in PG; guest OTP stub prints to backend log for phone login; owner account approved for role-switch demo
 ## Session 24 — micro-gap sweep (verified)
 - [x] Checkout post-confirm navigation (Done → Discover; Trips shows the booking); empty-collection sheet text; null-safe admin KPIs
 - [x] Backend healthy throughout (hour+ uptime, live PG); phone dropped mid-install — fresh arm64 (22:29) on disk awaiting re-pair
