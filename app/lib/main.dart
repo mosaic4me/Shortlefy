@@ -66,26 +66,13 @@ class _OwnerShellState extends State<OwnerShell> {
   final tabs = const [OverviewScreen(), PropertiesScreen(), CalendarScreen(), WalletScreen(), OwnerInboxScreen()];
   @override
   Widget build(BuildContext context) {
-    return Theme(
-      data: ShortlefyTheme.owner(),
-      child: Scaffold(
-        body: tabs[i],
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: i,
-          onTap: (v) => setState(() => i = v),
-          type: BottomNavigationBarType.fixed,
-          backgroundColor: ShortlefyColors.obsidian,
-          selectedItemColor: ShortlefyColors.champagneGold,
-          unselectedItemColor: ShortlefyColors.bone,
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.dashboard), label: 'Overview'),
-            BottomNavigationBarItem(icon: Icon(Icons.apartment), label: 'Properties'),
-            BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: 'Calendar'),
-            BottomNavigationBarItem(icon: Icon(Icons.wallet), label: 'Wallet'),
-            BottomNavigationBarItem(icon: Icon(Icons.inbox), label: 'Inbox'),
-          ],
-        ),
-      ),
+    // Unified standard: same canvas + floating pill nav as guest (navy/maroon).
+    return Scaffold(
+      extendBody: true,
+      backgroundColor: ShortlefyColors.canvas,
+      body: tabs[i],
+      bottomNavigationBar: FloatingNav(index: i, onTap: (v) => setState(() => i = v),
+        icons: FloatingNav.ownerIcons, labels: FloatingNav.ownerLabels),
     );
   }
 }

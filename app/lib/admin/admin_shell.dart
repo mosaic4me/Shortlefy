@@ -23,6 +23,7 @@ class _AState extends ConsumerState<AdminShell> {
   List<dynamic> series = [];
   List<dynamic> supportThreads = [];
   List<dynamic> deletions = [];
+  List<dynamic> overrides = [];
   final replyCtl = TextEditingController();
 
   Future<void> _timeseries() async {
@@ -45,6 +46,7 @@ class _AState extends ConsumerState<AdminShell> {
       if (tab == 2) disputes = await api.get('/admin/disputes') as List? ?? [];
       if (tab == 2) supportThreads = await api.get('/admin/support-threads') as List? ?? [];
       if (tab == 3) config = await api.get('/admin/config') as List? ?? [];
+      if (tab == 3) { try { overrides = await api.get('/admin/commission-overrides') as List? ?? []; } catch (_) { overrides = []; } }
       if (tab == 4) analytics = Map<String, dynamic>.from(await api.get('/admin/analytics') as Map);
       if (tab == 5) users = await api.get('/admin/users?q=${userQCtl.text}') as List? ?? [];
       if (tab == 5) { try { deletions = await api.get('/admin/deletion-requests') as List? ?? []; } catch (_) { deletions = []; } }
@@ -204,6 +206,8 @@ class _AState extends ConsumerState<AdminShell> {
                 await api.post('/admin/config', {'key': keyCtl.text, 'value': num.tryParse(valCtl.text) ?? valCtl.text});
                 _load(3);
               })]),
+            const Text('Active promotional overrides'),
+            for (final o in overrides) ListTile(title: Text('${o['full_name'] ?? ''} — ${o['commission_percentage']}%'), subtitle: Text('${o['reason'] ?? ''} · expires ${o['expires_at'] ?? 'never'}')),
             const Text('Promotional commission override (owner_profile_id + %)'),
             Row(children: [Expanded(child: TextField(controller: userQCtl, decoration: const InputDecoration(hintText: 'owner_profile_id'))),
               IconButton(icon: const Icon(Icons.percent), onPressed: () async {

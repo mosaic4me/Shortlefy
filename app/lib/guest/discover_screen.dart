@@ -96,6 +96,7 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
       ]),
       DropdownButton<String>(value: propType, hint: const Text('Property type'), items: const [DropdownMenuItem(value: 'apartment', child: Text('Apartment')), DropdownMenuItem(value: 'studio', child: Text('Studio')), DropdownMenuItem(value: 'duplex', child: Text('Duplex')), DropdownMenuItem(value: 'hotel_room', child: Text('Hotel room')), DropdownMenuItem(value: 'penthouse', child: Text('Penthouse')), DropdownMenuItem(value: 'villa', child: Text('Villa'))], onChanged: (v) => setState(() => propType = v)),
       DropdownButton<String>(value: minRating, hint: const Text('Min rating'), items: const [DropdownMenuItem(value: '4.5', child: Text('4.5+')), DropdownMenuItem(value: '4.0', child: Text('4.0+')), DropdownMenuItem(value: '3.0', child: Text('3.0+'))], onChanged: (v) => setState(() => minRating = v)),
+      DropdownButton<String>(value: sort, hint: const Text('Sort: recommended'), items: const [DropdownMenuItem(value: 'price_asc', child: Text('Price: low to high')), DropdownMenuItem(value: 'price_desc', child: Text('Price: high to low'))], onChanged: (v) => setState(() => sort = v)),
       CheckboxListTile(value: instantOnly, onChanged: (v) => setState(() => instantOnly = v ?? false), title: const Text('Instant book only')),
       const Chip(label: Text('Verified only — always on'), avatar: Icon(Icons.verified, size: 16)),
       FutureBuilder(future: _taxonomy(), builder: (_, __) => Wrap(spacing: 6, children: [

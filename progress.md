@@ -177,6 +177,14 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 23 — unification + enrichment sweep (verified)
+- [x] One standard everywhere: owner shell on canvas + generalized FloatingNav (guest/owner icon sets, navy active); owner/admin already shared the package
+- [x] Overview rebuilt: navy balance hero, SectionHeaders, skeleton first paint, verification notes, pending stays with mark-arrived + owner dispute filing, threshold control, review responses
+- [x] Wallet rebuilt: navy hero, withdraw action (amount/bank/PIN/provider + tracking), forecast, ledger with status dots, withdrawals history, bank add + verified ticks, PIN security
+- [x] Properties: section headers, media reorder UI (order + cover), rejection reasons, banks covered in wallet
+- [x] Calendar: property picker dropdown (or portfolio ALL), iCal export URL shown, import preserved
+- [x] Owner inbox: requests + guest threads in one place; guest: wishlist→detail nav, post-stay disputes, sort filter; admin: overrides list
+- [x] Tests: FloatingNav navy + owner-set contracts; app 8/8 + package 17/17 green; analyze clean everywhere
 ## Session 22 — backend LIVE on this machine (verified end-to-end)
 - [x] PostgreSQL 16 installed (service :5433) + PostGIS 3.6 silent-install verified (DLL + control files); role/db created; extensions pre-created as superuser (shortlefy role stays least-privilege)
 - [x] Fixed `scripts/migrate.js` missing brace (latent since session 2 — first live run caught it)

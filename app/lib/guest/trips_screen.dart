@@ -183,7 +183,12 @@ class _TState extends ConsumerState<TripsScreen> {
                     if (t['status'] == 'confirmed') TextButton(onPressed: () => _arrive(t['id']), child: const Text("I've arrived")),
                     if (t['status'] == 'checked_in') TextButton(onPressed: () => _review(t['id']), child: const Text('Review')),
                   ])
-                : (t['status'] == 'completed' ? TextButton(onPressed: () => _review(t['id']), child: const Text('Review')) : null)))],
+                : (t['status'] == 'completed'
+                    ? Row(mainAxisSize: MainAxisSize.min, children: [
+                        TextButton(onPressed: () => _review(t['id']), child: const Text('Review')),
+                        TextButton(onPressed: () => _openDispute(Map<String, dynamic>.from(t)), child: const Text('Dispute')),
+                      ])
+                    : null)))],
       ),
     );
   }

@@ -38,6 +38,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
   final fDamage = TextEditingController(text: '0');
   final fClauses = TextEditingController();
   List<dynamic> myProps = [];
+  List<dynamic> mediaList = [];
   final fIn = TextEditingController(text: '14:00');
   final fOut = TextEditingController(text: '12:00');
   final fDur = TextEditingController();
@@ -90,8 +91,37 @@ class _PState extends ConsumerState<PropertiesScreen> {
 
   Future<void> _loadProps() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-    try { myProps = await api.post('/owners/properties', {}) as List? ?? []; } catch (_) {}
+    try { myProps = await api.post('/owners/properties', {}) as List? ?? []; } catch (_) { myProps = []; }
     setState(() {});
+    _loadMedia();
+  }
+
+  Future<void> _loadMedia() async {
+    if (propCtl.text.isEmpty) return;
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      final d = Map<String, dynamic>.from(await api.get('/properties/${propCtl.text}') as Map);
+      mediaList = (d['media'] as List? ?? []);
+    } catch (_) { mediaList = []; }
+    setState(() {});
+  }
+
+  Future<void> _saveMediaOrder({String? coverId}) async {
+    final order = [for (final m in mediaList) m['id'] as String];
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    await api.post('/properties/${propCtl.text}/media/reorder', {'order': order, if (coverId != null) 'cover_id': coverId});
+    _loadMedia();
+  }
+
+  Future<void> _moveMedia(String id, int dir) async {
+    final i = mediaList.indexWhere((m) => m['id'] == id);
+    final j = i + dir;
+    if (i < 0 || j < 0 || j >= mediaList.length) return;
+    final tmp = mediaList[i];
+    mediaList[i] = mediaList[j];
+    mediaList[j] = tmp;
+    setState(() {});
+    await _saveMediaOrder();
   }
 
   Future<void> _saveAgreement() async {
@@ -169,13 +199,15 @@ class _PState extends ConsumerState<PropertiesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Properties')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('My properties (status chips)'),
+      backgroundColor: ShortlefyColors.canvas,
+      appBar: AppBar(title: Text('Properties', style: ShortlefyType.headline(context, size: 20))),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 110), children: [
+        const SectionHeader(title: 'My properties'),
+        const SizedBox(height: 8),
         for (final mp in myProps)
           ListTile(title: Text(mp['title'] ?? ''),
             subtitle: Text('${mp['status']} · ${mp['bookings_30d']} bookings/30d${mp['status'] == 'rejected' && (mp['rejection_reason'] ?? '') != '' ? '\nWhy: ${mp['rejection_reason']}' : ''}'),
-            onTap: () => setState(() => propCtl.text = mp['id']),
+            onTap: () { setState(() => propCtl.text = mp['id']); _loadMedia(); _loadTeam(); },
             trailing: PopupMenuButton<String>(onSelected: (v) async {
               final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
               if (v == 'pause') await api.post("/properties/${mp['id']}/pause", {'paused': true});
@@ -259,7 +291,19 @@ class _PState extends ConsumerState<PropertiesScreen> {
         const Divider(),
         const Text('Step 4 — Media (photo ≤10MB, video ≤60s/100MB)'),
         Row(children: [Expanded(child: TextField(controller: fDur, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'Video seconds (blank for photo)'))),
-          IconButton(icon: const Icon(Icons.upload), onPressed: _uploadMedia)]),
+          IconButton(icon: const Icon(Icons.upload), onPressed: _uploadMedia),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadMedia)]),
+        for (final m in mediaList) ListTile(
+          leading: (m['media_type'] == 'photo' && (m['url'] ?? '').isNotEmpty)
+              ? ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(m['url'], width: 48, height: 48, fit: BoxFit.cover))
+              : const Icon(Icons.movie),
+          title: Text('${m['media_type']} #${m['display_order']}${m['is_cover'] == true ? ' · COVER' : ''}'),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(icon: const Icon(Icons.arrow_upward), onPressed: () => _moveMedia(m['id'], -1)),
+            IconButton(icon: const Icon(Icons.arrow_downward), onPressed: () => _moveMedia(m['id'], 1)),
+            IconButton(icon: const Icon(Icons.star, color: ShortlefyColors.maroon), onPressed: () => _saveMediaOrder(coverId: m['id'])),
+          ]),
+        ),
         const Divider(),
         const Text('Step 7 — Submit for verification (needs ≥8 photos + agreement)'),
         ShortlefyButton(label: 'Upload ownership proof (title/tenancy/mgmt doc photo)', onPressed: _uploadProof, primary: false),

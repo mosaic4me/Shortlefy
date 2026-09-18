@@ -15,10 +15,16 @@ import 'colors.dart';
 class FloatingNav extends StatelessWidget {
   final int index;
   final ValueChanged<int> onTap;
-  const FloatingNav({super.key, required this.index, required this.onTap});
+  final List<IconData> icons;
+  final List<String> labels;
+  const FloatingNav({super.key, required this.index, required this.onTap,
+    this.icons = _defaultIcons, this.labels = _defaultLabels});
 
-  static const _icons = [Icons.home_filled, Icons.card_travel, Icons.favorite_border, Icons.inbox_outlined, Icons.person_outline];
-  static const _labels = ['Discover', 'Trips', 'Wishlist', 'Inbox', 'Profile'];
+  static const _defaultIcons = [Icons.home_filled, Icons.card_travel, Icons.favorite_border, Icons.inbox_outlined, Icons.person_outline];
+  static const _defaultLabels = ['Discover', 'Trips', 'Wishlist', 'Inbox', 'Profile'];
+
+  static const ownerIcons = [Icons.dashboard, Icons.apartment, Icons.calendar_month, Icons.wallet, Icons.inbox];
+  static const ownerLabels = ['Overview', 'Properties', 'Calendar', 'Wallet', 'Inbox'];
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +39,7 @@ class FloatingNav extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          for (var i = 0; i < _icons.length; i++)
+          for (var i = 0; i < icons.length; i++)
             GestureDetector(
               onTap: () => onTap(i),
               child: AnimatedContainer(
@@ -42,9 +48,9 @@ class FloatingNav extends StatelessWidget {
                 height: 52,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: i == index ? ShortlefyColors.obsidian : Colors.transparent,
+                  color: i == index ? ShortlefyColors.navy : Colors.transparent,
                 ),
-                child: Icon(_icons[i], color: i == index ? Colors.white : ShortlefyColors.bone, size: 24, semanticLabel: _labels[i]),
+                child: Icon(icons[i], color: i == index ? Colors.white : ShortlefyColors.bone, size: 24, semanticLabel: labels[i]),
               ),
             ),
         ],

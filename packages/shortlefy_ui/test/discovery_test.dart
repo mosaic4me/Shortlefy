@@ -3,18 +3,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
 
 void main() {
-  testWidgets('FloatingNav marks active tab obsidian, taps through', (w) async {
+  testWidgets('FloatingNav marks active tab navy, taps through + owner set', (w) async {
     var tapped = -1;
     await w.pumpWidget(MaterialApp(home: Scaffold(
       bottomNavigationBar: FloatingNav(index: 0, onTap: (i) => tapped = i),
     )));
-    // Active home glyph sits on an obsidian circle.
+    // Active home glyph sits on a navy circle.
     final active = w.widget<AnimatedContainer>(find.byType(AnimatedContainer).first);
-    expect((active.decoration as BoxDecoration).color, ShortlefyColors.obsidian);
+    expect((active.decoration as BoxDecoration).color, ShortlefyColors.navy);
     await w.tap(find.bySemanticsLabel('Trips'));
     expect(tapped, 1);
+    // Owner icon set renders 5 items too.
+    await w.pumpWidget(MaterialApp(home: Scaffold(
+      bottomNavigationBar: FloatingNav(index: 2, onTap: (_) {}, icons: FloatingNav.ownerIcons, labels: FloatingNav.ownerLabels),
+    )));
+    expect(find.bySemanticsLabel('Calendar'), findsOneWidget);
   });
-
   testWidgets('SearchPill has sparkle lead + tuner action', (w) async {
     var tuned = false;
     await w.pumpWidget(MaterialApp(home: Scaffold(body: SearchPill(

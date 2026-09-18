@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
+import 'property_detail_screen.dart';
 
 // Wishlist: server-side boards (migration 003). Create board, add current
 // property from Detail via board picker (Detail passes property id).
@@ -36,6 +37,7 @@ class _WState extends ConsumerState<WishlistScreen> {
             await api.post("/wishlist/boards/${b['id']}/delete", {});
             _load();
           }), children: [for (final it in (b['items'] as List? ?? [])) ListTile(title: Text(it['title'] ?? ''), subtitle: Text(it['neighborhood'] ?? ''),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PropertyDetailScreen(id: it['id']))),
             trailing: IconButton(icon: const Icon(Icons.remove), onPressed: () async {
               final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
               await api.post("/wishlist/boards/${b['id']}/remove", {'property_id': it['id']});
