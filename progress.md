@@ -181,6 +181,8 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Checkout post-confirm navigation (Done → Discover; Trips shows the booking); empty-collection sheet text; null-safe admin KPIs
 - [x] Backend healthy throughout (hour+ uptime, live PG); phone dropped mid-install — fresh arm64 (22:29) on disk awaiting re-pair
 - [x] App analyze clean + 8/8; backend untouched this round (112/112 standing)
+## Session 24b — install latest on phone
+- [x] Fresh arm64 (22:29 build, session-24 fixes) installed over WiFi — Success; launch deferred (operator mid-chat in WhatsApp, foreground left alone); zero FATALs standing from prior launches
 ## Session 23 — unification + enrichment sweep (verified)
 - [x] One standard everywhere: owner shell on canvas + generalized FloatingNav (guest/owner icon sets, navy active); owner/admin already shared the package
 - [x] Overview rebuilt: navy balance hero, SectionHeaders, skeleton first paint, verification notes, pending stays with mark-arrived + owner dispute filing, threshold control, review responses
