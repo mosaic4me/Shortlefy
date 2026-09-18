@@ -12,6 +12,15 @@ void main() {
     expect(ShortlefyColors.verifiedGreen, isNot(ShortlefyColors.champagneGold));
   });
 
+  test('user-app palette override (session 20 directive)', () {
+    expect(ShortlefyColors.maroon.toARGB32(), 0xFF49111C);
+    expect(ShortlefyColors.navy.toARGB32(), 0xFF14213D);
+    expect(ShortlefyColors.canvas.toARGB32(), 0xFFF1F4F8);
+    expect(ShortlefyColors.mist.toARGB32(), 0xFFF5F5F7);
+    // Trust (navy) is distinct from brand (maroon).
+    expect(ShortlefyColors.navy, isNot(ShortlefyColors.maroon));
+  });
+
   test('guest theme is ivory-first, owner theme obsidian-first', () {
     expect(ShortlefyTheme.guest().scaffoldBackgroundColor, ShortlefyColors.ivory);
     expect(ShortlefyTheme.owner().scaffoldBackgroundColor, ShortlefyColors.obsidian);
@@ -31,10 +40,10 @@ void main() {
     expect(find.text('Instant Book'), findsOneWidget);
   });
 
-  testWidgets('VerifiedBadge is green, never gold', (w) async {
+  testWidgets('VerifiedBadge is navy trust, never brand maroon', (w) async {
     await w.pumpWidget(const MaterialApp(home: Scaffold(body: VerifiedBadge())));
     expect(find.text('Verified'), findsOneWidget);
     final icon = w.widget<Icon>(find.byType(Icon));
-    expect(icon.color, ShortlefyColors.verifiedGreen);
+    expect(icon.color, ShortlefyColors.navy);
   });
 }

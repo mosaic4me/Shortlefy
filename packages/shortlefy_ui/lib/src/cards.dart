@@ -76,7 +76,7 @@ class PropertyCard extends StatelessWidget {
                     children: [
                       Text(priceLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
                       const Spacer(),
-                      for (final g in glyphs) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(g, size: 16, color: ShortlefyColors.deepGold)),
+                      for (final g in glyphs) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(g, size: 16, color: ShortlefyColors.maroon)),
                       if (rating != null) Padding(padding: const EdgeInsets.only(left: 6), child: Text('★ ${rating!.toStringAsFixed(1)} (${reviewCount ?? 0})')),
                     ],
                   ),
@@ -105,15 +105,15 @@ class _Badge extends StatelessWidget {
   }
 }
 
-/// Verification badge — always green, never gold (§9.1).
+/// Verification badge — navy (trust), visually distinct from maroon brand (palette rule).
 class VerifiedBadge extends StatelessWidget {
   const VerifiedBadge({super.key});
   @override
   Widget build(BuildContext context) {
     return const Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(Icons.verified, color: ShortlefyColors.verifiedGreen, size: 16),
+      Icon(Icons.verified, color: ShortlefyColors.navy, size: 16),
       SizedBox(width: 4),
-      Text('Verified', style: TextStyle(color: ShortlefyColors.verifiedGreen, fontSize: 12, fontWeight: FontWeight.w600)),
+      Text('Verified', style: TextStyle(color: ShortlefyColors.navy, fontSize: 12, fontWeight: FontWeight.w600)),
     ]);
   }
 }

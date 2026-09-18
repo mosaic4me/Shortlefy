@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'colors.dart';
 
 // Reference-standard discovery components (§7 guest app).
@@ -74,8 +75,8 @@ class SearchPill extends StatelessWidget {
         onChanged: onChanged,
         onSubmitted: (_) => onSubmit(),
         decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.auto_awesome, color: ShortlefyColors.deepGold, size: 20),
-          suffixIcon: IconButton(icon: const Icon(Icons.tune, color: ShortlefyColors.ink), onPressed: onTune),
+          prefixIcon: const Icon(Icons.auto_awesome, color: ShortlefyColors.maroon, size: 20),
+          suffixIcon: IconButton(icon: const Icon(Icons.tune, color: ShortlefyColors.navy), onPressed: onTune),
           hintText: 'Smart search stays…',
           border: InputBorder.none,
           contentPadding: const EdgeInsets.symmetric(vertical: 16),
@@ -130,7 +131,7 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(children: [
-      Text(title, style: const TextStyle(fontFamily: 'Fraunces', fontSize: 19, fontWeight: FontWeight.w600, color: ShortlefyColors.ink)),
+      Text(title, style: GoogleFonts.sora(fontSize: 18, fontWeight: FontWeight.w700, color: ShortlefyColors.navy)),
       const Spacer(),
       if (actionLabel != null) GestureDetector(onTap: onAction, child: Text(actionLabel!, style: const TextStyle(fontSize: 13, color: Colors.grey))),
     ]);
@@ -152,11 +153,11 @@ class ShortlefyPill extends StatelessWidget {
         child: ElevatedButton(
           onPressed: onPressed,
           style: ElevatedButton.styleFrom(
-            backgroundColor: primary ? ShortlefyColors.obsidian : Colors.white,
-            foregroundColor: primary ? Colors.white : ShortlefyColors.ink,
+            backgroundColor: primary ? ShortlefyColors.navy : Colors.white,
+            foregroundColor: primary ? Colors.white : ShortlefyColors.navy,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(28),
-              side: primary ? BorderSide.none : const BorderSide(color: ShortlefyColors.bone),
+              side: primary ? BorderSide.none : const BorderSide(color: ShortlefyColors.line),
             ),
             elevation: 0,
           ),
@@ -182,9 +183,9 @@ class PhotoChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 15, color: ShortlefyColors.deepGold),
+        Icon(icon, size: 15, color: ShortlefyColors.maroon),
         const SizedBox(width: 5),
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: ShortlefyColors.ink)),
+        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: ShortlefyColors.navy)),
       ]),
     );
   }
@@ -202,7 +203,7 @@ class PhotoArrowButton extends StatelessWidget {
       child: Container(
         width: 44,
         height: 44,
-        decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.obsidian),
+        decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.navy),
         child: const Icon(Icons.north_east, color: Colors.white, size: 20),
       ),
     );

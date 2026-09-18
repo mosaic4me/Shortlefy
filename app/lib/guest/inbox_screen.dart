@@ -63,7 +63,7 @@ class _IState extends ConsumerState<InboxScreen> {
   @override
   Widget build(BuildContext context) {
     if (openId == null) {
-      return Scaffold(appBar: AppBar(title: const Text('Inbox')), backgroundColor: ShortlefyColors.ivory,
+      return Scaffold(appBar: AppBar(title: const Text('Inbox')), backgroundColor: ShortlefyColors.canvas,
         body: ListView(padding: const EdgeInsets.only(bottom: 110), children: [
           Padding(padding: const EdgeInsets.all(12), child: Row(children: [
             Expanded(child: TextField(controller: supportCtl, decoration: const InputDecoration(hintText: 'Message support…'))),

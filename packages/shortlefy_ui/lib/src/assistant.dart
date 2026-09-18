@@ -68,7 +68,7 @@ class ConciergeAction extends StatelessWidget {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: ShortlefyColors.bone.withValues(alpha: 0.6)),
+            border: Border.all(color: ShortlefyColors.line),
           ),
           child: Column(children: [
             Icon(icon, size: 22, color: ShortlefyColors.ink),
@@ -139,7 +139,7 @@ class ConciergeSheet extends StatelessWidget {
             GestureDetector(
               onTap: onAsk,
               child: Container(width: 44, height: 44,
-                decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.obsidian),
+                decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.navy),
                 child: const Icon(Icons.send_outlined, color: Colors.white, size: 20)),
             ),
           ]),

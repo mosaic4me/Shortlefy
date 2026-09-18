@@ -20,7 +20,7 @@ class _WState extends ConsumerState<WishlistScreen> {
   }
   @override
   Widget build(BuildContext context) {
-    return Scaffold(appBar: AppBar(title: const Text('Wishlist')), backgroundColor: ShortlefyColors.ivory,
+    return Scaffold(appBar: AppBar(title: const Text('Wishlist')), backgroundColor: ShortlefyColors.canvas,
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 110), children: [
         const SectionHeader(title: 'Saved Stays'),
         const SizedBox(height: 8),

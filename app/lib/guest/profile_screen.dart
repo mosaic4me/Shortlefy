@@ -43,7 +43,7 @@ class _PState extends ConsumerState<ProfileScreen> {
     // Logged out → auth screens (browsing elsewhere stays open per §7.1).
     if (ref.watch(sessionProvider) == null) return const AuthScreen();
     final role = ref.watch(roleProvider);
-    return Scaffold(appBar: AppBar(title: const Text('Profile')), backgroundColor: ShortlefyColors.ivory,
+    return Scaffold(appBar: AppBar(title: const Text('Profile')), backgroundColor: ShortlefyColors.canvas,
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 110), children: [
         const Text('Identity verification (NIN/BVN) — required before first payment.'),
         Row(children: [

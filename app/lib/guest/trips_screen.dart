@@ -148,7 +148,7 @@ class _TState extends ConsumerState<TripsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: ShortlefyColors.ivory,
+      backgroundColor: ShortlefyColors.canvas,
       appBar: AppBar(title: const Text('Trips')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),

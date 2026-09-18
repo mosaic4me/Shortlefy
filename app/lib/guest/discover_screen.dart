@@ -150,7 +150,7 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
     final rail = results.length > 1 ? results.sublist(1, results.length > 5 ? 5 : results.length) : <dynamic>[];
     final rest = results.length > 5 ? results.sublist(5) : <dynamic>[];
     return Scaffold(
-      backgroundColor: ShortlefyColors.ivory,
+      backgroundColor: ShortlefyColors.canvas,
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.fromLTRB(20, 56, 20, 110), children: [
@@ -173,12 +173,12 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                 ),
                 const SizedBox(width: 8),
                 Container(width: 48, height: 48,
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.champagneGold),
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.maroon),
                   child: const Icon(Icons.person, color: Colors.white)),
               ]),
               const SizedBox(height: 18),
               Text('Shortlefy Knows\nYour Next Stay',
-                  style: ShortlefyType.displayLarge(context).copyWith(fontSize: 34)),
+                  style: ShortlefyType.hero(context)),
               const SizedBox(height: 16),
               SearchPill(controller: searchCtl, onTune: _openFilters, onChanged: _suggest, onSubmit: () => setState(() => suggestions = [])),
               if (suggestions.isNotEmpty)
@@ -187,6 +187,24 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                   title: Text('${s['neighborhood'] ?? ''}, ${s['city'] ?? ''}'),
                   onTap: () { searchCtl.text = '${s['city']}'; setState(() => suggestions = []); _load(); },
                 )],
+              const SizedBox(height: 18),
+              // Admin-curated collections (never algorithmic in v1).
+              if (collections.isNotEmpty)
+                SizedBox(height: 148, child: ListView(scrollDirection: Axis.horizontal, children: [
+                  for (final c in collections)
+                    Container(width: 240, margin: const EdgeInsets.only(right: 12),
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: ShortlefyColors.navy,
+                        image: c['cover_image_url'] != null
+                            ? DecorationImage(image: NetworkImage(c['cover_image_url']), fit: BoxFit.cover,
+                                colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.45), BlendMode.darken))
+                            : null),
+                      padding: const EdgeInsets.all(14),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(c['title'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                        if (c['subtitle'] != null) Text('${c['subtitle']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                        Text('${(c['properties'] as List? ?? []).length} stays', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      ])),
+                ])),
               const SizedBox(height: 18),
               // Featured photo card.
               if (hero != null) _FeaturedCard(hero: hero, onOpen: () => _openDetail(hero)),
@@ -217,7 +235,7 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                   Positioned(right: 12, bottom: 12, child: GestureDetector(
                     onTap: _openConcierge,
                     child: Container(width: 52, height: 52,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.obsidian,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.navy,
                         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 12)]),
                       child: const Icon(Icons.auto_awesome, color: Colors.white)),
                   )),

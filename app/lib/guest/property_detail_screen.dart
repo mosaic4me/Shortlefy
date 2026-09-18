@@ -69,7 +69,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
     final isInstant = p!['booking_mode'] == 'instant';
     final rating = (p!['average_rating'] as num?)?.toDouble();
     return Scaffold(
-      backgroundColor: ShortlefyColors.ivory,
+      backgroundColor: ShortlefyColors.canvas,
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
@@ -86,9 +86,9 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                           itemCount: media.length,
                           onPageChanged: (i) => setState(() => photoIndex = i),
                           itemBuilder: (_, i) => media[i]['media_type'] == 'video'
-                              ? Container(color: ShortlefyColors.obsidian,
+                              ? Container(color: ShortlefyColors.navy,
                                   child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                    const Icon(Icons.play_circle_fill, color: ShortlefyColors.champagneGold, size: 56),
+                                    const Icon(Icons.play_circle_fill, color: ShortlefyColors.maroon, size: 56),
                                     Text('Watch tour · ${media[i]['duration_seconds'] ?? '?'}s', style: const TextStyle(color: Colors.white)),
                                   ])))
                               : Image.network(media[i]['url'], fit: BoxFit.cover,
@@ -109,7 +109,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     for (var i = 0; i < media.length; i++)
                       Container(width: 8, height: 8, margin: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: BoxDecoration(shape: BoxShape.circle, color: i == photoIndex ? ShortlefyColors.champagneGold : Colors.white70)),
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: i == photoIndex ? ShortlefyColors.maroon : Colors.white70)),
                   ])),
             ]),
           ),
@@ -118,7 +118,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Text(p!['title'] ?? '', style: ShortlefyType.titleSerif(context, size: 22))),
+                  Expanded(child: Text(p!['title'] ?? '', style: ShortlefyType.headline(context, size: 22))),
                   Text('₦${((p!['base_nightly_rate_kobo'] ?? 0) / 100).toStringAsFixed(2)}',
                       style: ShortlefyType.price(context, size: 20)),
                 ]),
@@ -129,7 +129,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                   const SizedBox(width: 10),
                   if (rating != null)
                     Row(children: [
-                      const Icon(Icons.star, size: 15, color: ShortlefyColors.champagneGold),
+                      const Icon(Icons.star, size: 15, color: ShortlefyColors.maroon),
                       Text(' ${rating.toStringAsFixed(1)}/5', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ShortlefyColors.ink)),
                     ]),
                 ]),

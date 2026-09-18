@@ -73,7 +73,7 @@ class _AuthState extends ConsumerState<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Welcome to Shortlefy', style: ShortlefyType.titleSerif(context, size: 22))),
+      appBar: AppBar(title: Text('Welcome to Shortlefy', style: ShortlefyType.headline(context, size: 20))),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         if (err.isNotEmpty) Text(err, style: const TextStyle(color: ShortlefyColors.alertTerracotta)),
         const Text('Phone + OTP'),

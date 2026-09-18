@@ -4,7 +4,11 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 20 — fresh builds on both targets):**
+**Verified baseline (2026-09-16, session 21):** backend `tsc` clean, `nest build` ok,
+`jest` 108/108 pass. Flutter: `flutter analyze` clean on both packages; app tests 7/7,
+package tests 16/16. Guest app re-skinned to maroon/navy reference standard (navbar untouched per instruction).
+
+Previous: session 20 — fresh builds on both targets:
 - Rebuilt release with all sessions 12–19 code (incl. new plugin native deps): `app-arm64-v8a-release.apk` (20.7MB, LAN API base) + `app-x86_64-release.apk` (22MB, emulator base).
 - **Phone (LLY-NX1)**: installed fresh arm64, launched, PID alive, zero FATALs. Note: connection drops when the phone sleeps/leaves WiFi — re-pair from Wireless debugging when needed.
 - Emulator note: qemu keeps dying on this host between sessions (twice observed); x86_64 APK on disk ready for whenever it's rebooted. Emulator disk still 94% full — no wipe without approval.
@@ -175,6 +179,13 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 21 — pixel-perfect replica in maroon/navy (verified)
+- [x] Palette override (operator directive): maroon #49111C brand/action, navy #14213D structural dark (reference black), canvas #F1F4F8 + mist surfaces; trust signals navy (distinct from maroon); owner keeps obsidian/gold
+- [x] Type override: Sora geometric grotesque guest stack (hero/headline/section), Inter body + tabular prices; Fraunces retained for owner surfaces
+- [x] Navbar untouched per operator instruction (FloatingNav as-is)
+- [x] Shared components mapped: sparkle/star→maroon, pills→navy, chips→navy text, verified badge→navy, send→navy, section headers Sora
+- [x] Screens on canvas: Discover (hero serif→Sora, maroon avatar, navy collection cards, concierge FAB navy), Detail (canvas, Sora title, navy price, maroon star/dots/play, SectionHeaders), Trips/Inbox/Wishlist/Profile canvas + headers; auth title Sora
+- [x] Tests: package 16/16 (palette override + navy badge contracts), app 7/7, backend 108/108; analyze clean everywhere
 ## Session 20 — reference-standard guest redesign (verified)
 - [x] New `shortlefy_ui` components: FloatingNav, SearchPill, StatTrio/Tile, SectionHeader, ShortlefyPill (stadium CTAs), PhotoChip/Arrow/CircleButton overlays, ConciergeOrb/Sheet/Actions — all widget-tested (package 15/15)
 - [x] Discover rewritten to reference screen 1 (location header, serif hero, search pill + autocomplete, featured glass-stat card, recommendation rail, list/map) — Shortlefy tokens, real endpoints only
