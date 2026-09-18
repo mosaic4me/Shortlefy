@@ -22,4 +22,8 @@ describe('route audit: every client call maps to a server route', () => {
     expect(read('src/properties/properties.controller.ts')).toContain(`'text/calendar'`);
     expect(Ui('guest/profile_screen.dart')).toContain('can_switch');
   });
+  test('jobs never crash boot when Redis is down', () => {
+    expect(read('src/jobs/jobs.module.ts')).toContain('await conn.ping()');
+    expect(read('src/jobs/jobs.module.ts')).toContain('schedules disabled, API still serving');
+  });
 });

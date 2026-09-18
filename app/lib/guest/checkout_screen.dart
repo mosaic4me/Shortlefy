@@ -28,6 +28,25 @@ class _CState extends ConsumerState<CheckoutScreen> {
         _ => 'Moderate: full refund up to 5 days before check-in; 50% after.',
       };
 
+  /// Itemized price breakdown from the server quote (never client-computed, §2.3).
+  String _breakdown() {
+    final q = quote;
+    if (q == null) {
+      return 'Total: ${formatKobo(((widget.property['base_nightly_rate_kobo'] ?? 0) as int) * 2)} + fees (live breakdown at payment init)';
+    }
+    final lines = [
+      '${formatKobo(q['nightly_rate_kobo'] ?? 0)} × ${q['nights']} nights',
+      'Cleaning: ${formatKobo(q['cleaning_fee_kobo'] ?? 0)}',
+      'Service fee: ${formatKobo(q['service_fee_kobo'] ?? 0)}',
+      'Total: ${formatKobo(q['total_amount_kobo'] ?? 0)}',
+      if (q['payment_mode'] == 'deposit')
+        'Due now (deposit): ${formatKobo(q['deposit_amount_kobo'] ?? 0)}\nBalance auto-charges before ${q['balance_due_at'] ?? ''}'
+      else
+        'Due now (full payment)',
+    ];
+    return lines.join('\n');
+  }
+
   Future<void> _reserve() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
@@ -73,15 +92,7 @@ class _CState extends ConsumerState<CheckoutScreen> {
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(children: [
-          GlassPanel(child: Text(quote == null
-              ? 'Total: ${formatKobo(((widget.property['base_nightly_rate_kobo'] ?? 0) as int) * 2)} + fees (live breakdown at payment init)'
-              : ('${formatKobo(quote!['nightly_rate_kobo'] ?? 0)} × ${quote!['nights']} nights\n'
-                  'Cleaning: ${formatKobo(quote!['cleaning_fee_kobo'] ?? 0)}\n'
-                  'Service fee: ${formatKobo(quote!['service_fee_kobo'] ?? 0)}\n'
-                  'Total: ${formatKobo(quote!['total_amount_kobo'] ?? 0)}\n' +
-                  (quote!['payment_mode'] == 'deposit'
-                    ? 'Due now (deposit): ${formatKobo(quote!['deposit_amount_kobo'] ?? 0)}\nBalance auto-charges before ${quote!['balance_due_at'] ?? ''}'
-                    : 'Due now (full payment)')))),
+          GlassPanel(child: Text(_breakdown())),
           Text('Guests: ${widget.guests} · ${widget.checkIn} → ${widget.checkOut}'),
           Text(_policyText(widget.property['cancellation_policy'] ?? 'moderate')),
           DropdownButton<String>(value: provider, items: const [DropdownMenuItem(value: 'paystack', child: Text('Paystack')), DropdownMenuItem(value: 'monnify', child: Text('Monnify'))], onChanged: (v) => setState(() => provider = v!)),

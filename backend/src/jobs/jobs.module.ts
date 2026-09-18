@@ -10,7 +10,17 @@ import { PG_POOL } from '../database/database.module';
 export class JobsModule implements OnModuleInit {
   constructor(@Inject(PG_POOL) private db: Pool, private jobs: ScheduledJobs) {}
   async onModuleInit() {
-    const conn = redisConnection();
+    // Resilience: the API must boot and serve even if Redis is down (jobs simply
+    // don't schedule until Redis returns — never a boot crash in prod or dev).
+    let conn: any = null;
+    try {
+      conn = redisConnection();
+      await conn.ping();
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn(`[jobs] Redis unavailable at boot (${process.env.REDIS_URL}) — schedules disabled, API still serving.`);
+      return;
+    }
     // Repeatable schedules (BullMQ). In-process workers keep VPS footprint light (§11.3).
     for (const [name, pattern] of [['payout-release', '*/15 * * * *'], ['reservation-expiry', '* * * * *'], ['balance-dues', '*/30 * * * *'], ['reminders', '*/10 * * * *'], ['noshow-sweep', '*/30 * * * *']] as const) {
       const q = new Queue(name, { connection: conn });

@@ -217,7 +217,8 @@ class _PState extends ConsumerState<PropertiesScreen> {
         ShortlefyButton(label: 'Archive listing', onPressed: () async {
           final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
           await api.post('/properties/${propCtl.text}/archive', {});
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Archived (history kept).')));
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Archived (history kept).')));
         }, primary: false, destructive: true),
         const Divider(),
         const Text('Step 1 — Basics (creates a draft)'),

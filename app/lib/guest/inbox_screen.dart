@@ -29,7 +29,13 @@ class _IState extends ConsumerState<InboxScreen> {
       final api = ref.read(apiProvider);
       socket = io.io(api.baseUrl, io.OptionBuilder().setTransports(['websocket']).disableAutoConnect().build());
       socket!.connect();
-      socket!.on('new_message', (_) { if (openId != null) _open(openId!); else _loadThreads(); });
+      socket!.on('new_message', (_) {
+        if (openId != null) {
+          _open(openId!);
+        } else {
+          _loadThreads();
+        }
+      });
     } catch (_) {}
   }
 

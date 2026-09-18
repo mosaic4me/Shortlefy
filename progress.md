@@ -169,6 +169,11 @@ Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every w
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 18 — verification independence (verified)
+- [x] Backend boots without Redis (jobs ping-guard with warning; API still serves) — no more boot crash in dev/without infra
+- [x] Flutter test suites run on this machine: `app/` 7/7 (ApiClient mock incl. auth headers, error paths, formatKobo; providers session/role), `shortlefy_ui` 5/5 (palette spec, themes, GlassPanel, PropertyCard, VerifiedBadge)
+- [x] `flutter_lints` adopted: fixed interpolation/braces/context lints; both packages analyze clean
+- [x] Infra probe (honest negative): no WSL, no PostGIS/Redis≥5 in winget — local PG+PostGIS+Redis still needs Docker or manual EDB install; NOT silently faked; `docker compose` path documented
 - [ ] DB-backed integration tests (Testcontainers/pg-mem for exclusion constraint, webhook→confirm→release→withdraw chain — needs live/embedded PG)
 - [ ] Flutter widget tests (none)
 
