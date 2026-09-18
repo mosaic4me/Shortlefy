@@ -12,6 +12,7 @@ Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every w
 - **APK BUILT + INSTALLED + LAUNCHED**: `app-release.apk` (58.4MB) and `app-x86_64-release.apk` (21.8MB) in `app/build/app/outputs/flutter-apk/` (gitignored). Installed `com.mosaicventures.shortlefy` on emulator-5554 (Android 16); MainActivity visible/resumed, PID alive, zero FATAL/Dart errors in logcat.
 - Install caveat: emulator userdata 94% full (third-party apps) — universal APK didn't fit; x86_64 split installed cleanly. Do NOT wipe without operator approval.
 - Runtime config baked: `API_BASE_URL=http://10.0.2.2:3000` (emulator→host). Backend not running yet — app launches to Discover (empty state) until `npm run start:dev` serves :3000. Maps blank without `GOOGLE_MAPS_API_KEY` (expected).
+- **Physical device (LLY-NX1, Android 16, arm64, WiFi adb)**: installed `app-arm64-v8a-release.apk` (20.4MB) baked with `API_BASE_URL=http://192.168.31.73:3000` (phone→host LAN) — relaunched, PID alive, zero FATALs. Start the backend on this machine and the phone app talks to it directly.
 
 ## 1. Backend foundation
 - [x] NestJS + Fastify adapter TS project builds
