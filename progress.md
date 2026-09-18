@@ -4,10 +4,11 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 19):** backend `tsc` clean, `nest build` ok,
-`jest` 108/108 pass. Flutter: `flutter analyze` clean on both packages; app tests 7/7,
-package tests 8/8. New deps: `shared_preferences`, `sign_in_with_apple` (UI authored,
-runtime verify needs device + OAuth config).
+**Verified baseline (2026-09-16, session 20 — fresh builds on both targets):**
+- Rebuilt release with all sessions 12–19 code (incl. new plugin native deps): `app-arm64-v8a-release.apk` (20.7MB, LAN API base) + `app-x86_64-release.apk` (22MB, emulator base).
+- **Phone (LLY-NX1)**: installed fresh arm64, launched, PID alive, zero FATALs. Note: connection drops when the phone sleeps/leaves WiFi — re-pair from Wireless debugging when needed.
+- Emulator note: qemu keeps dying on this host between sessions (twice observed); x86_64 APK on disk ready for whenever it's rebooted. Emulator disk still 94% full — no wipe without approval.
+- Build warning (non-blocking): `sign_in_with_apple` applies KGP the old way — upstream plugin issue, build succeeds.
 
 Previous: session 18 — APK built/installed/launched, analyzer first-clean (details below).
 - Backend: `tsc` clean, `jest` 107/107 (unchanged).
