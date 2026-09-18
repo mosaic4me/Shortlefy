@@ -49,19 +49,9 @@ class _GuestShellState extends State<GuestShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBody: true,
       body: tabs[i],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: i,
-        onTap: (v) => setState(() => i = v),
-        type: BottomNavigationBarType.fixed,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.explore), label: 'Discover'),
-          BottomNavigationBarItem(icon: Icon(Icons.card_travel), label: 'Trips'),
-          BottomNavigationBarItem(icon: Icon(Icons.favorite_border), label: 'Wishlist'),
-          BottomNavigationBarItem(icon: Icon(Icons.inbox), label: 'Inbox'),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
-        ],
-      ),
+      bottomNavigationBar: FloatingNav(index: i, onTap: (v) => setState(() => i = v)),
     );
   }
 }

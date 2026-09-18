@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shortlefy_ui/shortlefy_ui.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../core/providers.dart';
 
@@ -62,8 +63,8 @@ class _IState extends ConsumerState<InboxScreen> {
   @override
   Widget build(BuildContext context) {
     if (openId == null) {
-      return Scaffold(appBar: AppBar(title: const Text('Inbox')),
-        body: ListView(children: [
+      return Scaffold(appBar: AppBar(title: const Text('Inbox')), backgroundColor: ShortlefyColors.ivory,
+        body: ListView(padding: const EdgeInsets.only(bottom: 110), children: [
           Padding(padding: const EdgeInsets.all(12), child: Row(children: [
             Expanded(child: TextField(controller: supportCtl, decoration: const InputDecoration(hintText: 'Message support…'))),
             IconButton(icon: const Icon(Icons.support_agent), onPressed: () async {

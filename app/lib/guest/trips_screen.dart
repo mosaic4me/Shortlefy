@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 import '../core/api_client.dart';
 
@@ -147,10 +148,13 @@ class _TState extends ConsumerState<TripsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: ShortlefyColors.ivory,
       appBar: AppBar(title: const Text('Trips')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
         children: [
+          const SectionHeader(title: 'My Stays'),
+          const SizedBox(height: 8),
           Wrap(spacing: 8, children: [for (final t in ['upcoming', 'active', 'past', 'cancelled'])
             ChoiceChip(label: Text(t), selected: tab == t, onSelected: (_) => setState(() => tab = t))]),
           for (final t in filtered) Card(child: ListTile(

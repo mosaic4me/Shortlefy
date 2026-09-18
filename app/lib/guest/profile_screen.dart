@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 import 'auth_screen.dart';
 
@@ -42,8 +43,8 @@ class _PState extends ConsumerState<ProfileScreen> {
     // Logged out → auth screens (browsing elsewhere stays open per §7.1).
     if (ref.watch(sessionProvider) == null) return const AuthScreen();
     final role = ref.watch(roleProvider);
-    return Scaffold(appBar: AppBar(title: const Text('Profile')),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
+    return Scaffold(appBar: AppBar(title: const Text('Profile')), backgroundColor: ShortlefyColors.ivory,
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 110), children: [
         const Text('Identity verification (NIN/BVN) — required before first payment.'),
         Row(children: [
           DropdownButton<String>(value: kycType, items: const [DropdownMenuItem(value: 'nin', child: Text('NIN')), DropdownMenuItem(value: 'bvn', child: Text('BVN'))], onChanged: (v) => setState(() => kycType = v!)),

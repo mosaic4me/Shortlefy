@@ -5,11 +5,11 @@ import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 import 'checkout_screen.dart';
 
-// Property Detail (§7.3): swipeable gallery (photos + reel entries with tour
-// badge), approx pin pre-booking, host trust line, grouped amenities (absent
-// ones omitted, never greyed), sleeping breakdown, nightly price preview,
-// scroll-through agreement box + checkbox -> sticky Reserve/Request CTA,
-// verified reviews with category breakdown.
+// Property Detail (§7.3) on the reference standard: full-bleed rounded photo
+// header with circle overlays, serif title + tabular price, location + gold
+// rating, stat trio (rooms/baths/sleeps — shortlet truth, not area/parking),
+// preview strip, descriptions, grouped amenities, scroll-through agreement,
+// verified reviews. Bottom: hollow Schedule (contacts host) + solid Book Now.
 class PropertyDetailScreen extends ConsumerStatefulWidget {
   final String id;
   final String checkIn;
@@ -41,6 +41,17 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
     setState(() => p = Map<String, dynamic>.from(d as Map));
   }
 
+  Future<void> _contactHost() async {
+    // Schedule = open a real host thread (tour questions, date checks). Never a
+    // fake booking — conversations resolve the owner server-side.
+    if (host?['owner_profile_id'] == null) return;
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      await api.post('/conversations', {'owner_profile_id': host!['owner_profile_id']});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Thread ready — open Inbox to chat with your host.')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
   Map<String, List<dynamic>> _grouped(List<dynamic> amenities) {
     final m = <String, List<dynamic>>{};
     for (final a in amenities) {
@@ -55,70 +66,138 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
     if (p == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final media = (p!['media'] as List? ?? []);
     final amenities = (p!['amenities'] as List? ?? []);
+    final isInstant = p!['booking_mode'] == 'instant';
+    final rating = (p!['average_rating'] as num?)?.toDouble();
     return Scaffold(
+      backgroundColor: ShortlefyColors.ivory,
       body: CustomScrollView(
         slivers: [
-          SliverAppBar(expandedHeight: 300, pinned: true, flexibleSpace: FlexibleSpaceBar(background: media.isEmpty
-              ? Container(color: ShortlefyColors.bone)
-              : Stack(children: [
-                  PageView.builder(
-                    controller: _galleryCtl,
-                    itemCount: media.length,
-                    onPageChanged: (i) => setState(() => photoIndex = i),
-                    itemBuilder: (_, i) => media[i]['media_type'] == 'video'
-                        ? Container(color: ShortlefyColors.obsidian,
-                            child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                              const Icon(Icons.play_circle_fill, color: ShortlefyColors.champagneGold, size: 56),
-                              Text('Watch tour · ${media[i]['duration_seconds'] ?? '?'}s', style: const TextStyle(color: Colors.white)),
-                            ])))
-                        : Image.network(media[i]['url'], fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Container(color: ShortlefyColors.bone)),
-                  ),
-                  if (media.length > 1)
-                    Positioned(bottom: 12, left: 0, right: 0,
-                      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        for (var i = 0; i < media.length; i++)
-                          Container(width: 8, height: 8, margin: const EdgeInsets.symmetric(horizontal: 3),
-                            decoration: BoxDecoration(shape: BoxShape.circle, color: i == photoIndex ? ShortlefyColors.champagneGold : Colors.white70)),
-                      ])),
-                ]))),
+          SliverToBoxAdapter(
+            child: Stack(children: [
+              ClipRRect(
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+                child: SizedBox(
+                  height: 380,
+                  width: double.infinity,
+                  child: media.isEmpty
+                      ? Container(color: ShortlefyColors.bone)
+                      : PageView.builder(
+                          controller: _galleryCtl,
+                          itemCount: media.length,
+                          onPageChanged: (i) => setState(() => photoIndex = i),
+                          itemBuilder: (_, i) => media[i]['media_type'] == 'video'
+                              ? Container(color: ShortlefyColors.obsidian,
+                                  child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                    const Icon(Icons.play_circle_fill, color: ShortlefyColors.champagneGold, size: 56),
+                                    Text('Watch tour · ${media[i]['duration_seconds'] ?? '?'}s', style: const TextStyle(color: Colors.white)),
+                                  ])))
+                              : Image.network(media[i]['url'], fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Container(color: ShortlefyColors.bone)),
+                        ),
+                ),
+              ),
+              Positioned(
+                top: 52, left: 20, right: 20,
+                child: Row(children: [
+                  PhotoCircleButton(icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
+                  const Spacer(),
+                  PhotoCircleButton(icon: Icons.more_vert, onTap: () {}),
+                ]),
+              ),
+              if (media.length > 1)
+                Positioned(bottom: 14, left: 0, right: 0,
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    for (var i = 0; i < media.length; i++)
+                      Container(width: 8, height: 8, margin: const EdgeInsets.symmetric(horizontal: 3),
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: i == photoIndex ? ShortlefyColors.champagneGold : Colors.white70)),
+                  ])),
+            ]),
+          ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(p!['title'] ?? '', style: ShortlefyType.displayMedium(context)),
-                Text('₦${((p!['base_nightly_rate_kobo'] ?? 0) / 100).toStringAsFixed(0)}/night${p!['cleaning_fee_kobo'] != null && (p!['cleaning_fee_kobo'] as num) > 0 ? ' + ₦${((p!['cleaning_fee_kobo'] as num) / 100).toStringAsFixed(0)} cleaning' : ''}',
-                    style: ShortlefyType.price(context, size: 18, color: ShortlefyColors.deepGold)),
-                Text('${p!['neighborhood'] ?? ''}, ${p!['city'] ?? ''} · approx. location pre-booking'),
-                // Approximate pin pre-booking (§7.3 trust pattern); exact address post-confirmation.
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: Text(p!['title'] ?? '', style: ShortlefyType.titleSerif(context, size: 22))),
+                  Text('₦${((p!['base_nightly_rate_kobo'] ?? 0) / 100).toStringAsFixed(2)}',
+                      style: ShortlefyType.price(context, size: 20)),
+                ]),
+                const SizedBox(height: 4),
+                Row(children: [
+                  const Icon(Icons.location_on_outlined, size: 15, color: Colors.grey),
+                  Text('${p!['neighborhood'] ?? ''}, ${p!['city'] ?? ''}', style: const TextStyle(fontSize: 13, color: Colors.grey)),
+                  const SizedBox(width: 10),
+                  if (rating != null)
+                    Row(children: [
+                      const Icon(Icons.star, size: 15, color: ShortlefyColors.champagneGold),
+                      Text(' ${rating.toStringAsFixed(1)}/5', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ShortlefyColors.ink)),
+                    ]),
+                ]),
+                const SizedBox(height: 14),
+                StatTrio(tiles: [
+                  StatTile(icon: Icons.bed_outlined, caption: 'Rooms', value: '${p!['bedroom_count'] ?? 0} Bed'),
+                  StatTile(icon: Icons.bathtub_outlined, caption: 'Baths', value: '${p!['bathroom_count'] ?? 0} Bath'),
+                  StatTile(icon: Icons.people_outline, caption: 'Sleeps', value: '${p!['max_guests'] ?? 0} Guests'),
+                ]),
+                const SizedBox(height: 18),
+                const SectionHeader(title: 'Preview'),
+                const SizedBox(height: 10),
+                SizedBox(height: 110, child: ListView(scrollDirection: Axis.horizontal, children: [
+                  for (final m in media)
+                    Container(width: 130, margin: const EdgeInsets.only(right: 10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        color: ShortlefyColors.bone,
+                        image: m['media_type'] == 'photo' && m['url'] != null
+                            ? DecorationImage(image: NetworkImage(m['url']), fit: BoxFit.cover)
+                            : null,
+                      ),
+                      child: m['media_type'] != 'photo'
+                          ? const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32))
+                          : null),
+                ])),
+                const SizedBox(height: 18),
+                const SectionHeader(title: 'Descriptions'),
+                const SizedBox(height: 6),
+                Text(p!['description'] ?? '', style: ShortlefyType.body(context)),
+                const SizedBox(height: 14),
                 if (p!['approx_lat'] != null)
-                  SizedBox(height: 180, child: GoogleMap(
+                  SizedBox(height: 180, child: ClipRRect(borderRadius: BorderRadius.circular(20), child: GoogleMap(
                     initialCameraPosition: CameraPosition(target: LatLng((p!['approx_lat'] as num).toDouble(), (p!['approx_lng'] as num).toDouble()), zoom: 13),
                     markers: {Marker(markerId: const MarkerId('approx'), position: LatLng((p!['approx_lat'] as num).toDouble(), (p!['approx_lng'] as num).toDouble()))},
                     zoomControlsEnabled: false,
-                  )),
-                if (host != null) Text('Hosted by ${host!['host_name'] ?? ''}${host!['verified'] == true ? ' ✓ verified' : ''}${host!['response_rate'] != null ? ' · responds ${(100 * (host!['response_rate'] as num)).toStringAsFixed(0)}%' : ''}'),
-                const VerifiedBadge(),
-                const SizedBox(height: 12),
-                Text('Amenities', style: ShortlefyType.titleSerif(context)),
+                  ))),
+                if (host != null) ...[
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    Text('Hosted by ${host!['host_name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w600, color: ShortlefyColors.ink)),
+                    const SizedBox(width: 6),
+                    const VerifiedBadge(),
+                    if (host!['response_rate'] != null) Text(' · ${(100 * (host!['response_rate'] as num)).toStringAsFixed(0)}% response', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  ]),
+                ],
+                const SizedBox(height: 14),
+                const SectionHeader(title: 'Amenities'),
+                const SizedBox(height: 6),
                 for (final entry in _grouped(amenities).entries)
                   Padding(padding: const EdgeInsets.only(bottom: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(entry.key, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                     Wrap(spacing: 8, children: [for (final a in entry.value) Chip(label: Text(a['label'] ?? ''))]),
                   ])),
-                const SizedBox(height: 12),
-                Text('Sleeping arrangement', style: ShortlefyType.titleSerif(context)),
-                Text('${p!['bedroom_count']} bedrooms · ${p!['bathroom_count']} bathrooms · sleeps ${p!['max_guests']}'),
-                for (final r in ((p!['bedrooms'] as List?) ?? [])) Text('• ${r['room_label']}: ${r['bed_type']}${r['ensuite'] == true ? ' (en-suite)' : ''}'),
-                const SizedBox(height: 12),
-                Text('The Agreement', style: ShortlefyType.titleSerif(context)),
-                Text('Check-in ${p!['agreement']?['check_in_time'] ?? ''} · Check-out ${p!['agreement']?['check_out_time'] ?? ''}'),
-                // Scroll-through box: the guest scrolls the terms before the checkbox enables (§7.3).
+                const SizedBox(height: 10),
+                Text('Sleeping: ${p!['bedroom_count']} bedrooms · ${p!['bathroom_count']} bathrooms · sleeps ${p!['max_guests']}',
+                    style: const TextStyle(color: Colors.grey, fontSize: 13)),
+                for (final r in ((p!['bedrooms'] as List?) ?? [])) Text('• ${r['room_label']}: ${r['bed_type']}${r['ensuite'] == true ? ' (en-suite)' : ''}', style: const TextStyle(fontSize: 13)),
+                const SizedBox(height: 14),
+                const SectionHeader(title: 'House Agreement'),
+                Text('Check-in ${p!['agreement']?['check_in_time'] ?? ''} · Check-out ${p!['agreement']?['check_out_time'] ?? ''}', style: const TextStyle(fontSize: 13, color: Colors.grey)),
+                const SizedBox(height: 8),
                 Container(height: 140, padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(border: Border.all(color: ShortlefyColors.bone), borderRadius: BorderRadius.circular(12)),
-                  child: SingleChildScrollView(child: Text(_agreementText()))),
+                  child: SingleChildScrollView(child: Text(_agreementText(), style: const TextStyle(fontSize: 13)))),
                 CheckboxListTile(value: agreed, onChanged: (v) => setState(() => agreed = v ?? false), title: const Text('I have read and accept these terms')),
-                Text('Reviews (${reviews.length} verified stays)', style: ShortlefyType.titleSerif(context)),
+                const SizedBox(height: 6),
+                SectionHeader(title: 'Reviews (${reviews.length} verified stays)'),
                 for (final r in reviews.take(5))
                   ListTile(title: Text(r['comment'] ?? ''), subtitle: Text('★ ${r['overall_rating']} · clean ${r['cleanliness']} · accur ${r['accuracy']} · comm ${r['communication']} · loc ${r['location_rating']} · val ${r['value']}')),
                 TextButton(onPressed: () async {
@@ -136,11 +215,15 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: ShortlefyButton(
-            label: (p!['booking_mode'] == 'instant' ? 'Reserve' : 'Request to Book'),
-            onPressed: agreed ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckoutScreen(property: p!, checkIn: widget.checkIn, checkOut: widget.checkOut, guests: widget.guests))) : null,
-          ),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+          child: Row(children: [
+            ShortlefyPill(label: 'Schedule', primary: false, onPressed: _contactHost),
+            const SizedBox(width: 12),
+            ShortlefyPill(
+              label: isInstant ? 'Book Now' : 'Request to Book',
+              onPressed: agreed ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckoutScreen(property: p!, checkIn: widget.checkIn, checkOut: widget.checkOut, guests: widget.guests))) : null,
+            ),
+          ]),
         ),
       ),
     );

@@ -3,12 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
+import 'profile_screen.dart';
 import 'property_detail_screen.dart';
 
-// Discover (§7.2): admin-curated collections carousel (covers, never algorithmic)
-// + destination autocomplete + dates/guests + glass filter sheet (price, type,
-// bedrooms, bathrooms, full amenity taxonomy, instant-only, rating) + list/map.
-// Only active/verified inventory (server-enforced).
+// Discover (§7.2) on the reference standard: location header, serif hero
+// headline, smart search pill, featured photo card with glass stat bar,
+// recommendation rail, then the full result list + map toggle. All data is
+// live (collections, search, taxonomy); only verified inventory ever appears.
 class DiscoverScreen extends ConsumerStatefulWidget {
   const DiscoverScreen({super.key});
   @override ConsumerState<DiscoverScreen> createState() => _DiscoverState();
@@ -28,13 +29,22 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
   final bathsCtl = TextEditingController();
   String? propType;
   String? minRating;
+  String? sort;
   bool instantOnly = false;
   bool mapView = false;
   List<dynamic> taxonomy = [];
   final Set<String> pickedAmen = {};
+  final askCtl = TextEditingController();
 
   @override
   void initState() { super.initState(); _load(); }
+
+  @override
+  void dispose() {
+    searchCtl.dispose(); inCtl.dispose(); outCtl.dispose(); guestsCtl.dispose();
+    maxPriceCtl.dispose(); bedsCtl.dispose(); bathsCtl.dispose(); askCtl.dispose();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     setState(() => loading = true);
@@ -51,8 +61,8 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
       if (inCtl.text.isNotEmpty && outCtl.text.isNotEmpty) { q['check_in'] = inCtl.text; q['check_out'] = outCtl.text; }
       if (instantOnly) q['instant_only'] = 'true';
       if (minRating != null) q['min_rating'] = minRating!;
+      if (sort != null) q['sort'] = sort!;
       if (pickedAmen.isNotEmpty) {
-        // amenity codes → ids resolved from the taxonomy cache
         final ids = [for (final a in taxonomy) if (pickedAmen.contains(a['code'])) '${a['id']}'];
         if (ids.isNotEmpty) q['amenities'] = ids.join(',');
       }
@@ -66,12 +76,15 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
     try {
       suggestions = await (ref.read(apiProvider)..token = ref.read(sessionProvider)).get('/properties/locations?q=${Uri.encodeComponent(text)}') as List? ?? [];
     } catch (_) { suggestions = []; }
+    if (!mounted) return;
     setState(() {});
   }
 
   Future<void> _taxonomy() async {
     if (taxonomy.isNotEmpty) return;
     try { taxonomy = await (ref.read(apiProvider)..token = ref.read(sessionProvider)).get('/properties/amenities') as List? ?? []; } catch (_) {}
+    if (!mounted) return;
+    setState(() {});
   }
 
   void _openFilters() {
@@ -96,71 +109,225 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
   void _openDetail(Map<String, dynamic> p) => Navigator.push(context, MaterialPageRoute(
       builder: (_) => PropertyDetailScreen(id: p['id'], checkIn: inCtl.text, checkOut: outCtl.text, guests: int.tryParse(guestsCtl.text) ?? 2)));
 
+  // Concierge (reference screen 3): every tile wired to a real destination.
+  // Nearby = instant-book search · Smart = full filters · Price = value sort.
+  // Ask bar files a real support thread.
+  void _openConcierge() {
+    showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
+      builder: (ctx) => ConciergeSheet(
+        onClose: () => Navigator.pop(ctx),
+        onNearby: () { Navigator.pop(ctx); setState(() => instantOnly = true); _load(); },
+        onSmartSearch: () { Navigator.pop(ctx); _openFilters(); },
+        onPriceInsights: () { Navigator.pop(ctx); _sortByPrice(); },
+        askCtl: askCtl,
+        onAsk: () async {
+          final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+          try {
+            await api.post('/conversations/support', {'body': askCtl.text});
+            askCtl.clear();
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sent to support — see Inbox.')));
+          } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+        },
+      ));
+  }
+
+  Future<void> _sortByPrice() async {
+    // Value view: server-sorted cheapest-first (§2.3 — never sort a page client-side).
+    setState(() => sort = 'price_asc');
+    await _load();
+  }
+
+  String get _cityLabel {
+    if (searchCtl.text.isNotEmpty) return searchCtl.text;
+    if (results.isNotEmpty) return '${results.first['city'] ?? 'Lagos'}';
+    return 'Lagos, NG';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final hero = results.isNotEmpty ? Map<String, dynamic>.from(results.first) : null;
+    final rail = results.length > 1 ? results.sublist(1, results.length > 5 ? 5 : results.length) : <dynamic>[];
+    final rest = results.length > 5 ? results.sublist(5) : <dynamic>[];
     return Scaffold(
-      appBar: AppBar(title: Text('Discover', style: ShortlefyType.titleSerif(context, size: 24))),
+      backgroundColor: ShortlefyColors.ivory,
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.all(16), children: [
-              SizedBox(height: 150, child: ListView(scrollDirection: Axis.horizontal, children: [
-                for (final c in collections)
-                  Container(width: 250, margin: const EdgeInsets.only(right: 12),
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), color: ShortlefyColors.obsidian,
-                      image: c['cover_image_url'] != null ? DecorationImage(image: NetworkImage(c['cover_image_url']), fit: BoxFit.cover, colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.45), BlendMode.darken)) : null),
-                    padding: const EdgeInsets.all(14),
-                    child: Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(c['title'] ?? '', style: const TextStyle(color: ShortlefyColors.champagneGold, fontFamily: 'Fraunces', fontSize: 17)),
-                      if (c['subtitle'] != null) Text('${c['subtitle']}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                      Text('${(c['properties'] as List? ?? []).length} stays', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                    ])),
-              ])),
-              const SizedBox(height: 8),
-              TextField(controller: searchCtl, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'City or neighborhood'),
-                onChanged: _suggest, onSubmitted: (_) => setState(() => suggestions = [])),
+          : ListView(padding: const EdgeInsets.fromLTRB(20, 56, 20, 110), children: [
+              // Header: location pin + label · bell + identity.
+              Row(children: [
+                Container(width: 48, height: 48,
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                  child: const Icon(Icons.location_on_outlined, color: ShortlefyColors.ink)),
+                const SizedBox(width: 10),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Location', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text(_cityLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ShortlefyColors.ink)),
+                ]),
+                const Spacer(),
+                GestureDetector(
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
+                  child: Container(width: 48, height: 48,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                    child: const Icon(Icons.notifications_outlined, color: ShortlefyColors.ink)),
+                ),
+                const SizedBox(width: 8),
+                Container(width: 48, height: 48,
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.champagneGold),
+                  child: const Icon(Icons.person, color: Colors.white)),
+              ]),
+              const SizedBox(height: 18),
+              Text('Shortlefy Knows\nYour Next Stay',
+                  style: ShortlefyType.displayLarge(context).copyWith(fontSize: 34)),
+              const SizedBox(height: 16),
+              SearchPill(controller: searchCtl, onTune: _openFilters, onChanged: _suggest, onSubmit: () => setState(() => suggestions = [])),
               if (suggestions.isNotEmpty)
-                ...[for (final s in suggestions.take(5)) ListTile(
+                ...[for (final s in suggestions.take(4)) ListTile(
                   dense: true, leading: const Icon(Icons.place),
                   title: Text('${s['neighborhood'] ?? ''}, ${s['city'] ?? ''}'),
                   onTap: () { searchCtl.text = '${s['city']}'; setState(() => suggestions = []); _load(); },
                 )],
-              Row(children: [
-                Expanded(child: TextField(controller: inCtl, decoration: const InputDecoration(labelText: 'Check-in'))),
-                Expanded(child: TextField(controller: outCtl, decoration: const InputDecoration(labelText: 'Check-out'))),
-                Expanded(child: TextField(controller: guestsCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Guests'))),
-              ]),
+              const SizedBox(height: 18),
+              // Featured photo card.
+              if (hero != null) _FeaturedCard(hero: hero, onOpen: () => _openDetail(hero)),
+              const SizedBox(height: 18),
+              SectionHeader(title: 'Recommendation', actionLabel: 'See All', onAction: () {}),
+              const SizedBox(height: 10),
+              SizedBox(height: 150, child: ListView(scrollDirection: Axis.horizontal, children: [
+                for (final p in rail) _RailCard(p: Map<String, dynamic>.from(p), onOpen: () => _openDetail(Map<String, dynamic>.from(p))),
+              ])),
               const SizedBox(height: 8),
               Row(children: [
-                Expanded(child: ShortlefyButton(label: 'Search + Filters', onPressed: _openFilters)),
+                Expanded(child: ShortlefyButton(label: 'Dates · Guests', onPressed: _openFilters, primary: false)),
                 const SizedBox(width: 8),
                 IconButton(icon: Icon(mapView ? Icons.list : Icons.map), onPressed: () => setState(() => mapView = !mapView)),
               ]),
-              const SizedBox(height: 12),
-              // Map pins use APPROXIMATE positions (~1km grid, §7.3) — exact address never leaves the server pre-booking.
               if (mapView)
-                SizedBox(height: 420, child: GoogleMap(
-                  initialCameraPosition: const CameraPosition(target: LatLng(6.45, 3.39), zoom: 11),
-                  markers: {
-                    for (final p in results)
-                      if (p['approx_lat'] != null && p['approx_lng'] != null)
-                        Marker(markerId: MarkerId('${p['id']}'), position: LatLng((p['approx_lat'] as num).toDouble(), (p['approx_lng'] as num).toDouble()),
-                          infoWindow: InfoWindow(title: p['title'] ?? '', snippet: p['neighborhood'] ?? ''),
-                          onTap: () => _openDetail(Map<String, dynamic>.from(p))),
-                  },
-                )),
+                SizedBox(height: 420, child: Stack(children: [
+                  GoogleMap(
+                    initialCameraPosition: const CameraPosition(target: LatLng(6.45, 3.39), zoom: 11),
+                    markers: {
+                      for (final p in results)
+                        if (p['approx_lat'] != null && p['approx_lng'] != null)
+                          Marker(markerId: MarkerId('${p['id']}'), position: LatLng((p['approx_lat'] as num).toDouble(), (p['approx_lng'] as num).toDouble()),
+                            infoWindow: InfoWindow(title: p['title'] ?? '', snippet: p['neighborhood'] ?? ''),
+                            onTap: () => _openDetail(Map<String, dynamic>.from(p))),
+                    },
+                  ),
+                  Positioned(right: 12, bottom: 12, child: GestureDetector(
+                    onTap: _openConcierge,
+                    child: Container(width: 52, height: 52,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.obsidian,
+                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 12)]),
+                      child: const Icon(Icons.auto_awesome, color: Colors.white)),
+                  )),
+                ])),
               if (!mapView)
-                for (final p in results)
-                PropertyCard(
-                  title: p['title'] ?? '', neighborhood: p['neighborhood'] ?? '',
-                  priceLabel: '₦${((p['base_nightly_rate_kobo'] ?? 0) / 100).toStringAsFixed(0)}/night',
-                  imageUrl: p['cover_url'] ?? p['first_photo'],
-                  isVideo: p['first_media_type'] == 'video',
-                  amenityCodes: (p['amenity_codes'] as List?)?.map((e) => '$e').toList() ?? const [],
-                  rating: (p['average_rating'] as num?)?.toDouble(), reviewCount: p['review_count'] as int?,
-                  bookingModeLabel: (p['booking_mode'] == 'instant') ? 'Instant Book' : 'Request to Book',
-                  onTap: () => _openDetail(Map<String, dynamic>.from(p)),
-                ),
+                for (final p in rest)
+                  PropertyCard(
+                    title: p['title'] ?? '', neighborhood: p['neighborhood'] ?? '',
+                    priceLabel: '₦${((p['base_nightly_rate_kobo'] ?? 0) / 100).toStringAsFixed(0)}/night',
+                    imageUrl: p['cover_url'] ?? p['first_photo'],
+                    isVideo: p['first_media_type'] == 'video',
+                    amenityCodes: (p['amenity_codes'] as List?)?.map((e) => '$e').toList() ?? const [],
+                    rating: (p['average_rating'] as num?)?.toDouble(), reviewCount: p['review_count'] as int?,
+                    bookingModeLabel: (p['booking_mode'] == 'instant') ? 'Instant Book' : 'Request to Book',
+                    onTap: () => _openDetail(Map<String, dynamic>.from(p)),
+                  ),
             ]),
+    );
+  }
+}
+
+/// Featured photo card (reference): full-bleed photo, glass chip + arrow
+/// overlays, bottom glass stat bar (beds / baths / sleeps — shortlet truth).
+class _FeaturedCard extends StatelessWidget {
+  final Map<String, dynamic> hero;
+  final VoidCallback onOpen;
+  const _FeaturedCard({required this.hero, required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = hero['cover_url'] ?? hero['first_photo'];
+    return GestureDetector(
+      onTap: onOpen,
+      child: Container(
+        height: 300,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          color: ShortlefyColors.bone,
+          image: photo != null ? DecorationImage(image: NetworkImage(photo), fit: BoxFit.cover) : null,
+        ),
+        padding: const EdgeInsets.all(14),
+        child: Column(children: [
+          Row(children: [
+            PhotoChip(icon: Icons.verified, label: (hero['booking_mode'] == 'instant') ? 'Instant Book' : 'Verified Stay'),
+            const Spacer(),
+            PhotoArrowButton(onTap: onOpen),
+          ]),
+          const Spacer(),
+          GlassPanel(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            radius: 20,
+            child: Row(children: [
+              _miniStat(Icons.bed_outlined, 'Rooms', '${hero['bedroom_count'] ?? 0} Bed'),
+              _miniStat(Icons.bathtub_outlined, 'Baths', '${hero['bathroom_count'] ?? 0} Bath'),
+              _miniStat(Icons.people_outline, 'Sleeps', '${hero['max_guests'] ?? 0} Guests'),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _miniStat(IconData icon, String caption, String value) => Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, size: 18, color: ShortlefyColors.ink),
+          Text(caption, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: ShortlefyColors.ink)),
+        ]),
+      );
+}
+
+/// Horizontal recommendation card (reference): rounded photo, title, price, area.
+class _RailCard extends StatelessWidget {
+  final Map<String, dynamic> p;
+  final VoidCallback onOpen;
+  const _RailCard({required this.p, required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = p['cover_url'] ?? p['first_photo'];
+    return GestureDetector(
+      onTap: onOpen,
+      child: Container(
+        width: 250,
+        margin: const EdgeInsets.only(right: 12),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22)),
+        child: Row(children: [
+          Container(
+            width: 96,
+            height: 130,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              color: ShortlefyColors.bone,
+              image: photo != null ? DecorationImage(image: NetworkImage(photo), fit: BoxFit.cover) : null,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(p['title'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ShortlefyColors.ink)),
+            Text('₦${((p['base_nightly_rate_kobo'] ?? 0) / 100).toStringAsFixed(0)}',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ShortlefyColors.ink, fontFeatures: [FontFeature.tabularFigures()])),
+            Row(children: [
+              const Icon(Icons.location_on_outlined, size: 13, color: Colors.grey),
+              Expanded(child: Text('${p['neighborhood'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.grey))),
+            ]),
+          ])),
+        ]),
+      ),
     );
   }
 }

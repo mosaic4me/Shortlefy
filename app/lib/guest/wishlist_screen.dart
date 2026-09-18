@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 
 // Wishlist: server-side boards (migration 003). Create board, add current
@@ -19,8 +20,10 @@ class _WState extends ConsumerState<WishlistScreen> {
   }
   @override
   Widget build(BuildContext context) {
-    return Scaffold(appBar: AppBar(title: const Text('Wishlist')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+    return Scaffold(appBar: AppBar(title: const Text('Wishlist')), backgroundColor: ShortlefyColors.ivory,
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 110), children: [
+        const SectionHeader(title: 'Saved Stays'),
+        const SizedBox(height: 8),
         Row(children: [Expanded(child: TextField(controller: titleCtl, decoration: const InputDecoration(hintText: 'New board name'))),
           IconButton(icon: const Icon(Icons.add), onPressed: () async {
             final api = ref.read(apiProvider)..token = ref.read(sessionProvider);

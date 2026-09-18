@@ -175,6 +175,21 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 20 — reference-standard guest redesign (verified)
+- [x] New `shortlefy_ui` components: FloatingNav, SearchPill, StatTrio/Tile, SectionHeader, ShortlefyPill (stadium CTAs), PhotoChip/Arrow/CircleButton overlays, ConciergeOrb/Sheet/Actions — all widget-tested (package 15/15)
+- [x] Discover rewritten to reference screen 1 (location header, serif hero, search pill + autocomplete, featured glass-stat card, recommendation rail, list/map) — Shortlefy tokens, real endpoints only
+- [x] Detail rewritten to reference screen 2 (rounded photo header, title+price, gold rating, stat trio, preview strip, descriptions, agreement box, Schedule/Book pills; Schedule opens a real host thread, never a fake booking)
+- [x] Map concierge FAB + sheet (screen 3): Nearby/Smart/Price wired to real search paths; ask bar files a support thread
+- [x] Trips/Inbox/Wishlist/Profile consistency pass (ivory canvas, section headers, nav clearance); server-verified role switch kept
+- [x] Design decisions recorded: reference layout faithfully, Shortlefy palette/type (§9.2 serif wins), no fake-AI copy
+- [x] **On-device proof**: fresh arm64 build installed on LLY-NX1, screenshot shows ivory canvas + floating pill nav + gold loader rendering correctly, zero FATALs. Full tap-through left to the operator (phone foreground is theirs).
+## Session 20 — reference-standard guest redesign (verified)
+- [x] New `shortlefy_ui` components: FloatingNav, SearchPill, StatTrio/Tile, SectionHeader, ShortlefyPill (stadium CTAs), PhotoChip/Arrow/CircleButton overlays, ConciergeOrb/Sheet/Actions — all widget-tested
+- [x] Discover rewritten to reference screen 1 (location header, serif hero, search pill + autocomplete, featured glass-stat card, recommendation rail, list/map) — Shortlefy tokens, real endpoints only
+- [x] Detail rewritten to reference screen 2 (rounded photo header, title+price, gold rating, stat trio, preview strip, descriptions, agreement box, Schedule/Book pills; Schedule opens a real host thread, never a fake booking)
+- [x] Map concierge FAB + sheet (screen 3): Nearby/Smart/Price wired to real search paths; ask bar files a support thread
+- [x] Trips/Inbox/Wishlist/Profile consistency pass (ivory canvas, section headers, nav clearance); server-verified role switch kept
+- [x] Design decisions recorded: reference layout faithfully, Shortlefy palette/type (§9.2 serif wins), no fake-AI copy
 ## Session 19 — User app thorough pass (verified)
 - [x] Onboarding preference step (language + display currency pre-auth, persisted on-device); Apple sign-in button (server-verified)
 - [x] Discover: cover-image hero carousel with counts, destination autocomplete, bedrooms/bathrooms filters, verified-only chip, FULL amenity taxonomy (was truncated at 24), city wired into search

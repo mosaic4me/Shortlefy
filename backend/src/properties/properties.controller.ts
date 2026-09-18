@@ -115,7 +115,7 @@ export class PropertiesController {
       `SELECT COUNT(DISTINCT c.id) c FROM conversations c JOIN properties pr ON pr.owner_profile_id=c.owner_profile_id
        JOIN messages m ON m.conversation_id=c.id AND m.sender_id=$2 WHERE pr.id=$1`, [id, p.owner_user_id])).rows[0];
     const t = +total.c;
-    return { host_name: p.full_name, verified: p.identity_status === 'verified' && p.onboarding_status === 'approved', response_rate: t ? +replied.c / t : null };
+    return { host_name: p.full_name, owner_profile_id: p.owner_profile_id, verified: p.identity_status === 'verified' && p.onboarding_status === 'approved', response_rate: t ? +replied.c / t : null };
   }
 
   private async assertOwner(userId: string, propertyId: string) {
