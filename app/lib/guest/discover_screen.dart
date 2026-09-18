@@ -118,6 +118,8 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
         Text(c['title'] ?? '', style: ShortlefyType.headline(context, size: 20)),
         if (c['subtitle'] != null) Text('${c['subtitle']}', style: const TextStyle(color: Colors.grey)),
         const SizedBox(height: 8),
+        if ((c['properties'] as List? ?? []).isEmpty)
+          const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('No stays in this collection yet.', style: TextStyle(color: Colors.grey))),
         SizedBox(height: 320, child: ListView(children: [
           for (final p in props)
             ListTile(

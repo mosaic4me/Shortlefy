@@ -218,7 +218,7 @@ class _AState extends ConsumerState<AdminShell> {
           ],
           if (i == 4) ...[
             Text('GMV ${analytics?['gmv_kobo']} · active ${analytics?['active_properties']} · bookings ${analytics?['bookings']} · dispute rate ${analytics?['dispute_rate']}'),
-            Text('Take ${analytics?['take_rate']} · payout reliability ${analytics?['payout_reliability']} · activation ${analytics?['owner_activation_rate']} · repeat ${analytics?['repeat_guest_rate']} · score ${analytics?['avg_review_score']} · verify ${analytics?['avg_verification_hours']}h'),
+            Text('Take ${analytics?['take_rate'] ?? '—'} · payout reliability ${analytics?['payout_reliability'] ?? '—'} · activation ${analytics?['owner_activation_rate'] ?? '—'} · repeat ${analytics?['repeat_guest_rate'] ?? '—'} · score ${analytics?['avg_review_score'] ?? '—'} · verify ${analytics?['avg_verification_hours'] ?? '—'}h'),
             FutureBuilder(future: _timeseries(), builder: (ctx, snap) => Column(children: [
               for (final d in series) Text('${d['day']}: ${d['bookings']} bookings · GMV ${d['gmv_kobo']}'),
             ])),

@@ -100,6 +100,12 @@ class _CState extends ConsumerState<CheckoutScreen> {
           ShortlefyButton(label: phase == 'review' ? 'Pay now' : phase == 'confirmed' ? 'Confirmed ✓' : 'Confirming your payment…', onPressed: phase == 'review' ? _reserve : null),
           if (bookingId != null) Text('Booking $bookingId — $phase'),
           if (phase == 'confirmed') const Icon(Icons.check_circle, color: ShortlefyColors.navy, size: 64),
+          if (phase == 'confirmed')
+            TextButton(
+              // Back past checkout + detail to Discover; Trips tab shows the booking.
+              onPressed: () { var n = 0; Navigator.of(context).popUntil((_) => n++ >= 2); },
+              child: const Text('Done — back to Discover'),
+            ),
         ]),
       ),
     );
