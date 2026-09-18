@@ -36,6 +36,9 @@ class _CState extends ConsumerState<CalendarScreen> {
         TextField(controller: propCtl, decoration: const InputDecoration(labelText: 'Property ID (or ALL)')),
         Row(children: [Expanded(child: TextField(controller: fromCtl, decoration: const InputDecoration(labelText: 'From'))), Expanded(child: TextField(controller: toCtl, decoration: const InputDecoration(labelText: 'To')))]),
         Row(children: [ElevatedButton(onPressed: _load, child: const Text('Load')), const SizedBox(width: 8), ElevatedButton(onPressed: _block, child: const Text('Block dates'))]),
+        if (propCtl.text.isNotEmpty && propCtl.text.trim().toUpperCase() != 'ALL')
+          SelectableText('iCal feed: ${(ref.read(apiProvider)).baseUrl}/properties/${propCtl.text}/calendar.ics',
+            style: const TextStyle(fontSize: 12, color: Colors.grey)),
         Row(children: [Expanded(child: TextField(controller: icsCtl, decoration: const InputDecoration(hintText: 'Paste external iCal feed to import blocks'))),
           IconButton(icon: const Icon(Icons.download), onPressed: () async {
             final api = ref.read(apiProvider)..token = ref.read(sessionProvider);

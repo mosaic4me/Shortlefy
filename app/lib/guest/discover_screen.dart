@@ -109,6 +109,28 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
   void _openDetail(Map<String, dynamic> p) => Navigator.push(context, MaterialPageRoute(
       builder: (_) => PropertyDetailScreen(id: p['id'], checkIn: inCtl.text, checkOut: outCtl.text, guests: int.tryParse(guestsCtl.text) ?? 2)));
 
+  // Curated collection sheet: the admin-picked set with tap-through to detail.
+  void _openCollection(Map<String, dynamic> c) {
+    final props = (c['properties'] as List? ?? []);
+    showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
+      builder: (ctx) => GlassPanel(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(c['title'] ?? '', style: ShortlefyType.headline(context, size: 20)),
+        if (c['subtitle'] != null) Text('${c['subtitle']}', style: const TextStyle(color: Colors.grey)),
+        const SizedBox(height: 8),
+        SizedBox(height: 320, child: ListView(children: [
+          for (final p in props)
+            ListTile(
+              leading: ((p['photo'] ?? '') as String).isNotEmpty
+                  ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(p['photo'], width: 56, height: 56, fit: BoxFit.cover))
+                  : const Icon(Icons.photo),
+              title: Text(p['title'] ?? ''),
+              subtitle: Text('₦${((p['base_nightly_rate_kobo'] ?? 0) / 100).toStringAsFixed(0)}/night'),
+              onTap: () { Navigator.pop(ctx); _openDetail(Map<String, dynamic>.from(p)); },
+            ),
+        ])),
+      ])));
+  }
+
   // Concierge (reference screen 3): every tile wired to a real destination.
   // Nearby = instant-book search · Smart = full filters · Price = value sort.
   // Ask bar files a real support thread.
@@ -149,11 +171,13 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
     final hero = results.isNotEmpty ? Map<String, dynamic>.from(results.first) : null;
     final rail = results.length > 1 ? results.sublist(1, results.length > 5 ? 5 : results.length) : <dynamic>[];
     final rest = results.length > 5 ? results.sublist(5) : <dynamic>[];
+    // Progressive first paint: chrome (header, hero type, search, filters) renders
+    // instantly; only the results region waits on the network. Empty states are
+    // honest — never mocked listings.
+    final loadingResults = loading && results.isEmpty && collections.isEmpty;
     return Scaffold(
       backgroundColor: ShortlefyColors.canvas,
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.fromLTRB(20, 56, 20, 110), children: [
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 56, 20, 110), children: [
               // Header: location pin + label · bell + identity.
               Row(children: [
                 Container(width: 48, height: 48,
@@ -192,7 +216,9 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
               if (collections.isNotEmpty)
                 SizedBox(height: 148, child: ListView(scrollDirection: Axis.horizontal, children: [
                   for (final c in collections)
-                    Container(width: 240, margin: const EdgeInsets.only(right: 12),
+                    GestureDetector(
+                      onTap: () => _openCollection(Map<String, dynamic>.from(c)),
+                      child: Container(width: 240, margin: const EdgeInsets.only(right: 12),
                       decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: ShortlefyColors.navy,
                         image: c['cover_image_url'] != null
                             ? DecorationImage(image: NetworkImage(c['cover_image_url']), fit: BoxFit.cover,
@@ -203,7 +229,7 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                         Text(c['title'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
                         if (c['subtitle'] != null) Text('${c['subtitle']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
                         Text('${(c['properties'] as List? ?? []).length} stays', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                      ])),
+                      ]))),
                 ])),
               const SizedBox(height: 18),
               // Featured photo card.
@@ -220,7 +246,22 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                 const SizedBox(width: 8),
                 IconButton(icon: Icon(mapView ? Icons.list : Icons.map), onPressed: () => setState(() => mapView = !mapView)),
               ]),
-              if (mapView)
+              const SizedBox(height: 12),
+              // Results region: spinner while loading, honest empty state when
+              // done with nothing (backend unreachable or no matches) — never
+              // mocked listings. Map pins use APPROXIMATE positions (~1km grid,
+              // §7.3) — exact address never leaves the server pre-booking.
+              if (loadingResults) const DiscoverSkeleton(),
+              if (!loadingResults && results.isEmpty)
+                Container(padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                  child: const Column(children: [
+                    Icon(Icons.search_off, size: 36, color: ShortlefyColors.maroon),
+                    SizedBox(height: 8),
+                    Text('No stays found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Text('Check your connection or try different dates and filters.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+                  ])),
+              if (results.isNotEmpty && mapView)
                 SizedBox(height: 420, child: Stack(children: [
                   GoogleMap(
                     initialCameraPosition: const CameraPosition(target: LatLng(6.45, 3.39), zoom: 11),
@@ -240,7 +281,7 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                       child: const Icon(Icons.auto_awesome, color: Colors.white)),
                   )),
                 ])),
-              if (!mapView)
+              if (results.isNotEmpty && !mapView)
                 for (final p in rest)
                   PropertyCard(
                     title: p['title'] ?? '', neighborhood: p['neighborhood'] ?? '',

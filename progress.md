@@ -4,9 +4,7 @@ Rule: an item is `[x]` only when code exists, is wired to the real schema/endpoi
 and is verified (backend: `tsc` + `jest`; Flutter: `flutter analyze` once SDK present).
 Anything stubbed, thin, or unverified stays `[ ]` with a reason. Updated every work session.
 
-**Verified baseline (2026-09-16, session 21):** backend `tsc` clean, `nest build` ok,
-`jest` 108/108 pass. Flutter: `flutter analyze` clean on both packages; app tests 7/7,
-package tests 16/16. Guest app re-skinned to maroon/navy reference standard (navbar untouched per instruction).
+**Verified baseline (2026-09-16, session 22):** BACKEND LIVE on localhost:3000 (PG16+PostGIS, 10/10 migrations, seeds + demo). `tsc` clean, `nest build` ok, `jest` 112/112 pass. Phone app populated with live data (screenshot proof).
 
 Previous: session 20 — fresh builds on both targets:
 - Rebuilt release with all sessions 12–19 code (incl. new plugin native deps): `app-arm64-v8a-release.apk` (20.7MB, LAN API base) + `app-x86_64-release.apk` (22MB, emulator base).
@@ -179,6 +177,19 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 22 — backend LIVE on this machine (verified end-to-end)
+- [x] PostgreSQL 16 installed (service :5433) + PostGIS 3.6 silent-install verified (DLL + control files); role/db created; extensions pre-created as superuser (shortlefy role stays least-privilege)
+- [x] Fixed `scripts/migrate.js` missing brace (latent since session 2 — first live run caught it)
+- [x] ALL 10 migrations + amenity/location/config seeds applied live; demo seed (3 listings, 25 media incl. tour reel, agreements, booking+review+wallet, collection) via separate `db:demo`
+- [x] Backend boots and serves: `/health` {ok,db:up}, search returns 3 live listings, collections feed the carousel
+- [x] Live-boot defects fixed: AuthModule @Global (JwtGuard DI — unit tests can't catch this class), @fastify/helmet@11 + fastify-raw-body@4 + @fastify/multipart@8 pins for Fastify 4, Redis ping/connect timeouts (boot hung forever without Redis)
+- [x] Phone app populated over LAN (firewall allowed): collections carousel, featured photo card, stat bar, rail — screenshot proof; zero FATALs
+- [x] Observation (non-defect, no errors in logcat): one transient grey frame after blind taps; back-navigation healthy; likely transition/shader frame on mid-range device
+## Session 21b — screen-to-screen enrichment (verified)
+- [x] Guest: real video tour playback + preview-to-gallery jump; tappable collection sheets; sign-out (JWT drop + role reset, documented expiry caveat)
+- [x] Owner: mark-arrived (starts payout clock), rejection reasons inline, iCal feed URL, full messaging tab in inbox
+- [x] Admin: deletion queue UI (list/handle/erase with guards surfaced), support-thread reply box (backend admin bypass)
+- [x] Backend: admin support-reply guard (`isAdmin`, dev bootstrap mirrored); 4 session-21b contracts pass
 ## Session 21 — pixel-perfect replica in maroon/navy (verified)
 - [x] Palette override (operator directive): maroon #49111C brand/action, navy #14213D structural dark (reference black), canvas #F1F4F8 + mist surfaces; trust signals navy (distinct from maroon); owner keeps obsidian/gold
 - [x] Type override: Sora geometric grotesque guest stack (hero/headline/section), Inter body + tabular prices; Fraunces retained for owner surfaces

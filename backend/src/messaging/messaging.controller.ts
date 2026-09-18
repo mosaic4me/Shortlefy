@@ -9,6 +9,14 @@ import { JwtGuard } from '../auth/jwt.guard';
 export class MessagingController {
   constructor(@Inject(PG_POOL) private db: Pool) {}
 
+  private async isAdmin(userId: string): Promise<boolean> {
+    const u = (await this.db.query(`SELECT email FROM users WHERE id=$1`, [userId])).rows[0];
+    const list = (process.env.ADMIN_EMAILS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (u?.email && list.includes(u.email.toLowerCase())) return true;
+    // Bootstrap escape hatch mirrors AdminController (dev only).
+    return process.env.NODE_ENV !== 'production' && !process.env.ADMIN_EMAILS;
+  }
+
   @Post()
   async open(@Req() req: any, @Body() b: { booking_id?: string; owner_profile_id: string }) {
     const guestId = req.user.sub;
@@ -60,7 +68,10 @@ export class MessagingController {
   async list(@Req() req: any, @Param('id') id: string) {
     const c = (await this.db.query(`SELECT * FROM conversations WHERE id=$1`, [id])).rows[0];
     if (!c) return [];
-    if (c.owner_profile_id === null) {
+    if (c.owner_profile_id === null && c.booking_id === null) {
+      const admin = await this.isAdmin(req.user.sub);
+      if (c.guest_id !== req.user.sub && !admin) throw new ForbiddenException('not_party');
+    } else if (c.owner_profile_id === null) {
       if (c.guest_id !== req.user.sub) throw new ForbiddenException('not_party');
     } else {
       const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [c.owner_profile_id])).rows[0];
@@ -73,8 +84,13 @@ export class MessagingController {
   async send(@Req() req: any, @Param('id') id: string, @Body() b: { body?: string; attachment_url?: string }) {
     const c = (await this.db.query(`SELECT * FROM conversations WHERE id=$1`, [id])).rows[0];
     if (!c) throw new ForbiddenException('not_party');
+    // Support ops: admins may answer booking-less support threads (§6.1 support).
+    const isSupportThread = c.owner_profile_id === null && c.booking_id === null;
+    const isAdmin = await this.isAdmin(req.user.sub);
     let other: string | null = null;
-    if (c.owner_profile_id === null) {
+    if (isSupportThread && isAdmin) {
+      other = c.guest_id; // reply goes to the guest
+    } else if (c.owner_profile_id === null) {
       if (c.guest_id !== req.user.sub) throw new ForbiddenException('not_party'); // support replies via admin console
     } else {
       const ownerUser = (await this.db.query(`SELECT user_id FROM owner_profiles WHERE id=$1`, [c.owner_profile_id])).rows[0];

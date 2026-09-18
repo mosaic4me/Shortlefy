@@ -21,8 +21,9 @@ void main() {
     expect(ShortlefyColors.navy, isNot(ShortlefyColors.maroon));
   });
 
-  test('guest theme is ivory-first, owner theme obsidian-first', () {
-    expect(ShortlefyTheme.guest().scaffoldBackgroundColor, ShortlefyColors.ivory);
+  test('guest theme is canvas-first with maroon primary, owner theme obsidian-first', () {
+    expect(ShortlefyTheme.guest().scaffoldBackgroundColor, ShortlefyColors.canvas);
+    expect(ShortlefyTheme.guest().colorScheme.primary, ShortlefyColors.maroon);
     expect(ShortlefyTheme.owner().scaffoldBackgroundColor, ShortlefyColors.obsidian);
   });
 

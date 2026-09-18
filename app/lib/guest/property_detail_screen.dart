@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
+import 'package:video_player/video_player.dart';
 import '../core/providers.dart';
 import 'checkout_screen.dart';
 
@@ -86,11 +87,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                           itemCount: media.length,
                           onPageChanged: (i) => setState(() => photoIndex = i),
                           itemBuilder: (_, i) => media[i]['media_type'] == 'video'
-                              ? Container(color: ShortlefyColors.navy,
-                                  child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                    const Icon(Icons.play_circle_fill, color: ShortlefyColors.maroon, size: 56),
-                                    Text('Watch tour · ${media[i]['duration_seconds'] ?? '?'}s', style: const TextStyle(color: Colors.white)),
-                                  ])))
+                              ? _TourPlayer(url: media[i]['url'] ?? '', label: 'Watch tour · ${media[i]['duration_seconds'] ?? '?'}s')
                               : Image.network(media[i]['url'], fit: BoxFit.cover,
                                   errorBuilder: (_, __, ___) => Container(color: ShortlefyColors.bone)),
                         ),
@@ -143,18 +140,21 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                 const SectionHeader(title: 'Preview'),
                 const SizedBox(height: 10),
                 SizedBox(height: 110, child: ListView(scrollDirection: Axis.horizontal, children: [
-                  for (final m in media)
-                    Container(width: 130, margin: const EdgeInsets.only(right: 10),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
-                        color: ShortlefyColors.bone,
-                        image: m['media_type'] == 'photo' && m['url'] != null
-                            ? DecorationImage(image: NetworkImage(m['url']), fit: BoxFit.cover)
-                            : null,
-                      ),
-                      child: m['media_type'] != 'photo'
-                          ? const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32))
-                          : null),
+                  for (var i = 0; i < media.length; i++)
+                    GestureDetector(
+                      onTap: () => _galleryCtl.animateToPage(i, duration: const Duration(milliseconds: 300), curve: Curves.easeOut),
+                      child: Container(width: 130, margin: const EdgeInsets.only(right: 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          color: ShortlefyColors.bone,
+                          image: media[i]['media_type'] == 'photo' && media[i]['url'] != null
+                              ? DecorationImage(image: NetworkImage(media[i]['url']), fit: BoxFit.cover)
+                              : null,
+                        ),
+                        child: media[i]['media_type'] != 'photo'
+                            ? const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32))
+                            : null),
+                    ),
                 ])),
                 const SizedBox(height: 18),
                 const SectionHeader(title: 'Descriptions'),
@@ -229,10 +229,66 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
     );
   }
 
-  String _agreementText() {
-    final a = p!['agreement'];
+  String _agreementText() {    final a = p!['agreement'];
     if (a == null) return 'No agreement on file.';
     final rules = ((a['house_rules'] as List?) ?? []).map((r) => '• ${r['label'] ?? r['code'] ?? r}').join('\n');
     return '$rules\n${a['utility_terms'] ?? ''}\n${a['custom_clauses'] ?? ''}\nDamage deposit: ${a['damage_deposit_kobo'] ?? 0} kobo';
+  }
+}
+
+/// Walkthrough tour player (§7.3 "Watch tour"): streams the owner's reel with
+/// tap-to-play/pause. Playback errors surface inline, never a dead tile.
+class _TourPlayer extends StatefulWidget {
+  final String url;
+  final String label;
+  const _TourPlayer({required this.url, required this.label});
+
+  @override
+  State<_TourPlayer> createState() => _TourPlayerState();
+}
+
+class _TourPlayerState extends State<_TourPlayer> {
+  VideoPlayerController? _ctl;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctl = VideoPlayerController.networkUrl(Uri.parse(widget.url))
+      ..initialize().then((_) { if (mounted) setState(() {}); }).catchError((e) {
+        if (mounted) setState(() => _error = '$e');
+      });
+  }
+
+  @override
+  void dispose() { _ctl?.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) {
+      return Container(color: ShortlefyColors.navy,
+        child: Center(child: Text('Tour unavailable\n$_error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12))));
+    }
+    final c = _ctl;
+    if (c == null || !c.value.isInitialized) {
+      return Container(color: ShortlefyColors.navy,
+        child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const CircularProgressIndicator(color: ShortlefyColors.maroon),
+          const SizedBox(height: 8),
+          Text(widget.label, style: const TextStyle(color: Colors.white)),
+        ])));
+    }
+    return GestureDetector(
+      onTap: () => setState(() => c.value.isPlaying ? c.pause() : c.play()),
+      child: Stack(fit: StackFit.expand, children: [
+        FittedBox(fit: BoxFit.cover, child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c))),
+        if (!c.value.isPlaying)
+          const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 56)),
+        Positioned(left: 12, bottom: 12,
+          child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
+            child: Text(widget.label, style: const TextStyle(color: Colors.white, fontSize: 12)))),
+      ]),
+    );
   }
 }

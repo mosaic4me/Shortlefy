@@ -6,7 +6,9 @@ export const QUEUES = { media: 'media-compress', payouts: 'payouts', reservation
 
 let connection: IORedis | null = null;
 export function redisConnection(): IORedis {
-  if (!connection) connection = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', { maxRetriesPerRequest: null });
+  // enableOfflineQueue:false → commands fail fast when Redis is down instead of
+  // hanging callers forever (media upload, schedules). Reconnects in background.
+  if (!connection) connection = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', { maxRetriesPerRequest: null, enableOfflineQueue: false, connectTimeout: 5000 });
   return connection;
 }
 

@@ -105,6 +105,14 @@ class _PState extends ConsumerState<ProfileScreen> {
           await api.post('/account/deletion-request', {});
           if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deletion request recorded. ID documents purged on admin handling.')));
         }, child: const Text('Request data deletion')),
+        const SizedBox(height: 16),
+        TextButton(onPressed: () {
+          // Stateless JWT sessions: sign-out drops the local token + role (server
+          // holds no session to revoke; a stolen token lives until expiry).
+          ref.read(apiProvider).token = null;
+          ref.read(sessionProvider.notifier).state = null;
+          ref.read(roleProvider.notifier).state = AppRole.guest;
+        }, child: const Text('Sign out', style: TextStyle(color: ShortlefyColors.alertTerracotta))),
       ]));
   }
 }

@@ -13,4 +13,5 @@ async function main() {
   }
   await client.end();
   console.log('migrate ok');
+}
 main().catch((e) => { console.error(e); process.exit(1); });

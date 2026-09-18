@@ -34,6 +34,16 @@ class _OState extends ConsumerState<OverviewScreen> {
     reviews = await api.get('/reviews/property/${propCtl.text}') as List? ?? [];
     setState(() {});
   }
+
+  // Owner check-in path (§4.3): whoever records arrival first starts the 24h clock.
+  Future<void> _markArrived(String bookingId) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      await api.post('/bookings/$bookingId/check-in', {'method': 'owner_manual'});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Guest marked arrived — payout clock running.')));
+      _load();
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -57,7 +67,12 @@ class _OState extends ConsumerState<OverviewScreen> {
         }),
         Row(children: [Expanded(child: TextField(controller: thresholdCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Low-occupancy threshold (0-1)'))),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load)]),
-        for (final s in pendingStays) Text('${s['booking_code']} · in ${s['check_in_date']} · ${s['status']}'),
+        for (final s in pendingStays) ListTile(
+          title: Text('${s['booking_code']} · in ${s['check_in_date']}'),
+          subtitle: Text('${s['status']}'),
+          trailing: (s['status'] == 'confirmed')
+              ? TextButton(onPressed: () => _markArrived(s['id']), child: const Text('Mark arrived'))
+              : null),
         const SizedBox(height: 8),
         const Text('Reviews — respond to guests'),
         Row(children: [Expanded(child: TextField(controller: propCtl, decoration: const InputDecoration(hintText: 'Property ID'))), IconButton(icon: const Icon(Icons.refresh), onPressed: _loadReviews)]),

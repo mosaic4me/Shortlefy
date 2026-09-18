@@ -22,6 +22,8 @@ class _AState extends ConsumerState<AdminShell> {
   List<dynamic> featured = [];
   List<dynamic> series = [];
   List<dynamic> supportThreads = [];
+  List<dynamic> deletions = [];
+  final replyCtl = TextEditingController();
 
   Future<void> _timeseries() async {
     if (series.isNotEmpty) return;
@@ -45,6 +47,7 @@ class _AState extends ConsumerState<AdminShell> {
       if (tab == 3) config = await api.get('/admin/config') as List? ?? [];
       if (tab == 4) analytics = Map<String, dynamic>.from(await api.get('/admin/analytics') as Map);
       if (tab == 5) users = await api.get('/admin/users?q=${userQCtl.text}') as List? ?? [];
+      if (tab == 5) { try { deletions = await api.get('/admin/deletion-requests') as List? ?? []; } catch (_) { deletions = []; } }
       if (tab == 6) curated = await api.get('/collections') as List? ?? [];
       if (tab == 7) { audit = await api.get('/admin/audit-log') as List? ?? []; featured = await api.get('/admin/featured-requests') as List? ?? []; }
     } catch (_) {}
@@ -182,7 +185,16 @@ class _AState extends ConsumerState<AdminShell> {
               trailing: IconButton(icon: const Icon(Icons.gavel), onPressed: () => _resolve(d['id']))),
             const Text('Support threads (booking-less)'),
             for (final s in supportThreads) ExpansionTile(title: Text(s['full_name'] ?? 'Guest'),
-              children: [for (final m in (s['messages'] as List? ?? [])) ListTile(title: Text(m['body'] ?? ''))]),
+              children: [
+                for (final m in (s['messages'] as List? ?? [])) ListTile(title: Text(m['body'] ?? '')),
+                Row(children: [Expanded(child: TextField(controller: replyCtl, decoration: const InputDecoration(hintText: 'Reply as support…'))),
+                  IconButton(icon: const Icon(Icons.send), onPressed: () async {
+                    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                    await api.post("/conversations/${s['id']}/messages", {'body': replyCtl.text});
+                    replyCtl.clear();
+                    _load(2);
+                  })]),
+              ]),
           ],
           if (i == 3) ...[
             for (final c in config) ListTile(title: Text(c['key'] ?? ''), subtitle: Text('${c['value']}')),
@@ -236,6 +248,25 @@ class _AState extends ConsumerState<AdminShell> {
                 await api.post("/admin/users/${u['id']}/suspend", {'suspended': u['is_suspended'] != true});
                 _load(5);
               })),
+            const Text('Deletion requests (NDPA: handle purges IDs, erase deletes post-window)'),
+            for (final d in deletions) ListTile(title: Text('${d['full_name']} · ${d['status']}'), subtitle: Text('${d['requested_at']}'),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(icon: const Icon(Icons.cleaning_services), tooltip: 'Handle (purge IDs)',
+                  onPressed: () async {
+                    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                    await api.post('/admin/deletion-requests/${d['id']}/handle', {'purge_ids': true});
+                    _load(5);
+                  }),
+                IconButton(icon: const Icon(Icons.delete_forever), tooltip: 'Erase account',
+                  onPressed: () async {
+                    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                    try {
+                      await api.post('/admin/deletion-requests/${d['id']}/erase', {});
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Erased.')));
+                    } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+                    _load(5);
+                  }),
+              ])),
           ],
           if (i == 7) ...[
             const Text('Featured requests (approve → attach to collection)'),

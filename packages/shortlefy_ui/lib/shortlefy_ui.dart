@@ -8,3 +8,4 @@ export 'src/buttons.dart';
 export 'src/cards.dart';
 export 'src/discovery.dart';
 export 'src/assistant.dart';
+export 'src/skeleton.dart';

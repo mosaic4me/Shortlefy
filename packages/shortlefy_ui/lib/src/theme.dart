@@ -3,19 +3,19 @@ import 'colors.dart';
 
 class ShortlefyTheme {
   static ThemeData guest() {
-    final base = ThemeData(useMaterial3: true, scaffoldBackgroundColor: ShortlefyColors.ivory);
+    final base = ThemeData(useMaterial3: true, scaffoldBackgroundColor: ShortlefyColors.canvas);
     return base.copyWith(
       colorScheme: const ColorScheme.light(
-        primary: ShortlefyColors.champagneGold,
+        primary: ShortlefyColors.maroon,
         onPrimary: Colors.white,
-        surface: ShortlefyColors.ivory,
-        onSurface: ShortlefyColors.ink,
+        surface: ShortlefyColors.canvas,
+        onSurface: ShortlefyColors.navy,
         error: ShortlefyColors.alertTerracotta,
       ),
-      appBarTheme: const AppBarTheme(backgroundColor: ShortlefyColors.ivory, foregroundColor: ShortlefyColors.ink, elevation: 0),
+      appBarTheme: const AppBarTheme(backgroundColor: ShortlefyColors.canvas, foregroundColor: ShortlefyColors.navy, elevation: 0),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: ShortlefyColors.ivory,
-        selectedItemColor: ShortlefyColors.deepGold,
+        backgroundColor: ShortlefyColors.canvas,
+        selectedItemColor: ShortlefyColors.maroon,
         unselectedItemColor: ShortlefyColors.bone,
       ),
     );

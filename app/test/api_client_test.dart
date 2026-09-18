@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -38,6 +39,15 @@ void main() {
       expect(await ApiClient(baseUrl: 'http://x', client: empty).get('/a'), isNull);
       final text = MockClient((_) async => http.Response('BEGIN:VCALENDAR', 200));
       expect(await ApiClient(baseUrl: 'http://x', client: text).get('/b'), 'BEGIN:VCALENDAR');
+    });
+
+    test('slow server fails fast with TimeoutException (never hangs forever)', () async {
+      final slow = MockClient((_) async {
+        await Future.delayed(const Duration(seconds: 5));
+        return http.Response('{}', 200);
+      });
+      final api = ApiClient(baseUrl: 'http://x', client: slow, timeout: const Duration(milliseconds: 50));
+      await expectLater(() => api.get('/hang'), throwsA(isA<TimeoutException>()));
     });
   });
 

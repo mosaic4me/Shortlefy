@@ -12,13 +12,19 @@ export class JobsModule implements OnModuleInit {
   async onModuleInit() {
     // Resilience: the API must boot and serve even if Redis is down (jobs simply
     // don't schedule until Redis returns — never a boot crash in prod or dev).
+    // NOTE: ioredis retries forever by default, so the ping is raced against a
+    // timeout — otherwise boot hangs indefinitely with no Redis.
     let conn: any = null;
     try {
       conn = redisConnection();
-      await conn.ping();
+      await Promise.race([
+        conn.ping(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('redis_ping_timeout')), 5000)),
+      ]);
     } catch (e) {
       // eslint-disable-next-line no-console
       console.warn(`[jobs] Redis unavailable at boot (${process.env.REDIS_URL}) — schedules disabled, API still serving.`);
+      try { conn?.disconnect(); } catch { /* noop */ }
       return;
     }
     // Repeatable schedules (BullMQ). In-process workers keep VPS footprint light (§11.3).

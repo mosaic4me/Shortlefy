@@ -173,7 +173,8 @@ class _PState extends ConsumerState<PropertiesScreen> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('My properties (status chips)'),
         for (final mp in myProps)
-          ListTile(title: Text(mp['title'] ?? ''), subtitle: Text('${mp['status']} · ${mp['bookings_30d']} bookings/30d'),
+          ListTile(title: Text(mp['title'] ?? ''),
+            subtitle: Text('${mp['status']} · ${mp['bookings_30d']} bookings/30d${mp['status'] == 'rejected' && (mp['rejection_reason'] ?? '') != '' ? '\nWhy: ${mp['rejection_reason']}' : ''}'),
             onTap: () => setState(() => propCtl.text = mp['id']),
             trailing: PopupMenuButton<String>(onSelected: (v) async {
               final api = ref.read(apiProvider)..token = ref.read(sessionProvider);

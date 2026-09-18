@@ -80,4 +80,9 @@ void main() {
     final box = w.getSize(find.byType(ConciergeOrb));
     expect(box.width, 120);
   });
+
+  testWidgets('DiscoverSkeleton fills content shape while loading', (w) async {
+    await w.pumpWidget(const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: DiscoverSkeleton()))));
+    expect(find.byType(SkeletonBox), findsWidgets);
+  });
 }

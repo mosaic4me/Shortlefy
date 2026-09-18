@@ -14,7 +14,7 @@ class ShortlefyButton extends StatelessWidget {
     final bg = destructive
         ? ShortlefyColors.alertTerracotta
         : primary
-            ? ShortlefyColors.champagneGold
+            ? ShortlefyColors.maroon
             : Colors.transparent;
     return SizedBox(
       height: 52,
@@ -22,10 +22,10 @@ class ShortlefyButton extends StatelessWidget {
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: bg,
-          foregroundColor: primary || destructive ? Colors.white : ShortlefyColors.deepGold,
+          foregroundColor: primary || destructive ? Colors.white : ShortlefyColors.maroon,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: primary || destructive ? BorderSide.none : const BorderSide(color: ShortlefyColors.champagneGold),
+            side: primary || destructive ? BorderSide.none : const BorderSide(color: ShortlefyColors.maroon),
           ),
           elevation: 0,
         ),

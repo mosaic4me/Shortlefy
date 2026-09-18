@@ -99,8 +99,8 @@ class _Badge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: ShortlefyColors.champagneGold.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(999)),
-      child: Text(label, style: const TextStyle(color: ShortlefyColors.deepGold, fontSize: 11, fontWeight: FontWeight.w600)),
+      decoration: BoxDecoration(color: ShortlefyColors.maroon.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(999)),
+      child: Text(label, style: const TextStyle(color: ShortlefyColors.maroon, fontSize: 11, fontWeight: FontWeight.w600)),
     );
   }
 }
