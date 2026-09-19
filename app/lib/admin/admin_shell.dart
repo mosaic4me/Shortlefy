@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 
 // Admin Console (§10, Flutter web target): verification queue FIRST (gates live),
@@ -140,7 +141,8 @@ class _AState extends ConsumerState<AdminShell> {
     final owners = (queue?['owners'] as List? ?? []);
     final props = (queue?['properties'] as List? ?? []);
     return Scaffold(
-      appBar: AppBar(title: const Text('Admin Console')),
+      backgroundColor: ShortlefyColors.canvas,
+      appBar: AppBar(title: Text('Admin Console', style: ShortlefyType.headline(context, size: 20))),
       body: Row(children: [
         NavigationRail(selectedIndex: i, onDestinationSelected: (v) { setState(() => i = v); _load(v); },
           destinations: const [
@@ -156,36 +158,56 @@ class _AState extends ConsumerState<AdminShell> {
         Expanded(child: Padding(padding: const EdgeInsets.all(20), child: ListView(children: [
           if (i == 0) ...[
             TextField(controller: reasonCtl, decoration: const InputDecoration(hintText: 'Rejection reason (required to reject)')),
-            const Text('Owners'),
-            for (final o in owners) ListTile(
+            const SectionHeader(title: 'Owners'),
+            const SizedBox(height: 8),
+            if (owners.isEmpty && props.isEmpty)
+              const EmptyState(icon: Icons.verified_outlined, title: 'Queue clear', subtitle: 'No owners or properties awaiting review. SLA holds.'),
+            for (final o in owners) Card(child: ListTile(
               title: Text(o['business_name'] ?? o['full_name'] ?? ''),
               subtitle: Text('${_ageH(o['created_at'])}h in queue · banks: ${(o['banks'] as List? ?? []).map((b) => "${b['bank_name']} ${b['resolved_account_name']} ${b['is_verified'] == true ? '✓' : '✗'}").join('; ')}'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(icon: const Icon(Icons.note_add), onPressed: () => _notes('owner', o['id'])),
-                IconButton(icon: const Icon(Icons.check), onPressed: () => _decide('owner', o['id'], true)),
-                IconButton(icon: const Icon(Icons.close), onPressed: () => _decide('owner', o['id'], false)),
-              ])),
-            const Text('Properties'),
-            for (final p in props) ListTile(title: Text(p['title'] ?? ''), subtitle: Text(p['id']),
+                IconButton(icon: const Icon(Icons.check, color: ShortlefyColors.navy), onPressed: () => _decide('owner', o['id'], true)),
+                IconButton(icon: const Icon(Icons.close, color: ShortlefyColors.alertTerracotta), onPressed: () => _decide('owner', o['id'], false)),
+              ]))),
+            const SizedBox(height: 8),
+            const SectionHeader(title: 'Properties'),
+            const SizedBox(height: 8),
+            for (final p in props) Card(child: ListTile(title: Text(p['title'] ?? ''), subtitle: Text('${p['id']}\n${_ageH(p['created_at'])}h in queue'),
               onTap: () => _propDocs(p['id'], p['title'] ?? ''),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(icon: const Icon(Icons.note_add), onPressed: () => _notes('property', p['id'])),
-                IconButton(icon: const Icon(Icons.check), onPressed: () => _decide('property', p['id'], true)),
-                IconButton(icon: const Icon(Icons.close), onPressed: () => _decide('property', p['id'], false)),
-              ])),
+                IconButton(icon: const Icon(Icons.check, color: ShortlefyColors.navy), onPressed: () => _decide('property', p['id'], true)),
+                IconButton(icon: const Icon(Icons.close, color: ShortlefyColors.alertTerracotta), onPressed: () => _decide('property', p['id'], false)),
+              ]))),
           ],
           if (i == 1) ...[
+            const SectionHeader(title: 'Bookings'),
+            const SizedBox(height: 8),
             TextField(controller: resolutionCtl, decoration: const InputDecoration(hintText: 'Manual-confirm note (required, audit-logged)')),
-            for (final b in bookings) ListTile(title: Text(b['booking_code'] ?? ''), subtitle: Text(b['status'] ?? ''),
-              trailing: (b['status'] == 'pending_payment_confirmation') ? IconButton(icon: const Icon(Icons.task_alt), onPressed: () => _reconcile(b['id'])) : null),
+            if (bookings.isEmpty)
+              const EmptyState(icon: Icons.monitor_outlined, title: 'No bookings in view', subtitle: 'New reservations appear here in real time.'),
+            for (final b in bookings) Card(child: ListTile(
+              title: Text(b['booking_code'] ?? ''),
+              subtitle: Text('${b['created_at'] ?? ''}'),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                StatusPill(status: b['status'] ?? ''),
+                if (b['status'] == 'pending_payment_confirmation') IconButton(icon: const Icon(Icons.task_alt), onPressed: () => _reconcile(b['id'])),
+              ]))),
           ],
           if (i == 2) ...[
             TextField(controller: resolutionCtl, decoration: const InputDecoration(hintText: 'Resolution note (logged to audit)')),
             DropdownButton<String>(value: resolveAction, items: const [DropdownMenuItem(value: 'release_owner', child: Text('Release to owner')), DropdownMenuItem(value: 'refund_guest_full', child: Text('Refund guest full')), DropdownMenuItem(value: 'refund_guest_partial', child: Text('Refund guest partial')), DropdownMenuItem(value: 'split', child: Text('Split')), DropdownMenuItem(value: 'escalate', child: Text('Escalate'))], onChanged: (v) => setState(() => resolveAction = v!)),
-            for (final d in disputes) ListTile(title: Text(d['category'] ?? ''), subtitle: Text(d['status'] ?? ''),
+            for (final d in disputes) Card(child: ListTile(
+              title: Text(d['category'] ?? ''),
+              subtitle: Text('${d['booking_code'] ?? ''}'),
+              leading: StatusPill(status: d['status'] ?? ''),
               onTap: () => _disputeDetail(d['id']),
-              trailing: IconButton(icon: const Icon(Icons.gavel), onPressed: () => _resolve(d['id']))),
-            const Text('Support threads (booking-less)'),
+              trailing: IconButton(icon: const Icon(Icons.gavel, color: ShortlefyColors.maroon), onPressed: () => _resolve(d['id'])))),
+            if (disputes.isEmpty)
+              const EmptyState(icon: Icons.gavel_outlined, title: 'No open disputes', subtitle: 'System-raised no-show reviews land here.'),
+            const SectionHeader(title: 'Support threads'),
+            const SizedBox(height: 8),
             for (final s in supportThreads) ExpansionTile(title: Text(s['full_name'] ?? 'Guest'),
               children: [
                 for (final m in (s['messages'] as List? ?? [])) ListTile(title: Text(m['body'] ?? '')),

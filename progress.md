@@ -177,6 +177,17 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 26 — unification + enrichment sweep (verified)
+- [x] Shared EmptyState + StatusPill (booking/verification/payment/dispute states, one visual language) with widget contracts
+- [x] Trips rebuilt: white cards, StatusPill, maroon tab chips, pull-to-refresh, per-tab empty states
+- [x] Inbox rebuilt: thread cards, navy/white chat bubbles with correct mine-detection (was comparing token to sender id), read receipts, refresh, empty states
+- [x] Wishlist rebuilt: composer card, board cards with thumbnails, skeleton, empty state, tap-through
+- [x] Profile sectioned (Identity/Account/Preferences/Security/Notifications/Privacy) with cards + empty notifications
+- [x] Checkout provider pills; auth sectioned cards
+- [x] Owner unified: floating pill nav (generalized component), canvas shells, overview/wallet/properties/calendar rebuilds, mark-arrived, disputes, reorder UI, banks, team, iCal URL
+- [x] Admin: canvas, headlines, cards, StatusPills, empty states, overrides list, deletion + support-reply UI
+- [x] Fixed inbox mine-detection bug (compared session token to sender id — bubbles were inverted)
+- [x] Tests: app 8/8 + package 18/18 green; analyze clean everywhere
 ## Session 25 — freshness proof + live-demo readiness (verified)
 - [x] Installed binary forensically checked: v1.0.0 (build 2001) timestamp matches last install — binary was NEVER stale; the "old display" was empty states with no backend data + inner screens needing live accounts
 - [x] Version bumped to 1.0.1+2 so freshness is provable on-device via dumpsys

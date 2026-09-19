@@ -89,4 +89,16 @@ void main() {
     await w.pumpWidget(const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: DiscoverSkeleton()))));
     expect(find.byType(SkeletonBox), findsWidgets);
   });
+
+  testWidgets('EmptyState shows icon/title/subtitle, StatusPill maps states', (w) async {
+    await w.pumpWidget(const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: Column(children: [
+      EmptyState(icon: Icons.search_off, title: 'Nothing here', subtitle: 'Try again later.'),
+      StatusPill(status: 'confirmed'),
+      StatusPill(status: 'disputed'),
+    ])))));
+    expect(find.text('Nothing here'), findsOneWidget);
+    expect(find.text('Try again later.'), findsOneWidget);
+    expect(find.text('confirmed'), findsOneWidget);
+    expect(find.text('disputed'), findsOneWidget);
+  });
 }

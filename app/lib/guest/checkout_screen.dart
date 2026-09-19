@@ -95,7 +95,25 @@ class _CState extends ConsumerState<CheckoutScreen> {
           GlassPanel(child: Text(_breakdown())),
           Text('Guests: ${widget.guests} · ${widget.checkIn} → ${widget.checkOut}'),
           Text(_policyText(widget.property['cancellation_policy'] ?? 'moderate')),
-          DropdownButton<String>(value: provider, items: const [DropdownMenuItem(value: 'paystack', child: Text('Paystack')), DropdownMenuItem(value: 'monnify', child: Text('Monnify'))], onChanged: (v) => setState(() => provider = v!)),
+          const SizedBox(height: 8),
+          const SectionHeader(title: 'Pay with'),
+          const SizedBox(height: 8),
+          Row(children: [
+            for (final p in ['paystack', 'monnify'])
+              Expanded(child: GestureDetector(
+                onTap: () => setState(() => provider = p),
+                child: Container(margin: const EdgeInsets.only(right: 8), padding: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: BoxDecoration(
+                    color: provider == p ? ShortlefyColors.navy : Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: provider == p ? ShortlefyColors.navy : ShortlefyColors.line),
+                  ),
+                  child: Text(p == 'paystack' ? 'Paystack\ncards · transfer · USSD' : 'Monnify\ncards · transfer',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontWeight: FontWeight.w700, color: provider == p ? Colors.white : ShortlefyColors.navy, fontSize: 13)),
+                ),
+              )),
+          ]),
           const SizedBox(height: 12),
           ShortlefyButton(label: phase == 'review' ? 'Pay now' : phase == 'confirmed' ? 'Confirmed ✓' : 'Confirming your payment…', onPressed: phase == 'review' ? _reserve : null),
           if (bookingId != null) Text('Booking $bookingId — $phase'),

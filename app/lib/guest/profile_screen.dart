@@ -43,17 +43,30 @@ class _PState extends ConsumerState<ProfileScreen> {
     // Logged out → auth screens (browsing elsewhere stays open per §7.1).
     if (ref.watch(sessionProvider) == null) return const AuthScreen();
     final role = ref.watch(roleProvider);
-    return Scaffold(appBar: AppBar(title: const Text('Profile')), backgroundColor: ShortlefyColors.canvas,
+    return Scaffold(
+      appBar: AppBar(title: Text('Profile', style: ShortlefyType.headline(context, size: 20))),
+      backgroundColor: ShortlefyColors.canvas,
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 110), children: [
-        const Text('Identity verification (NIN/BVN) — required before first payment.'),
-        Row(children: [
-          DropdownButton<String>(value: kycType, items: const [DropdownMenuItem(value: 'nin', child: Text('NIN')), DropdownMenuItem(value: 'bvn', child: Text('BVN'))], onChanged: (v) => setState(() => kycType = v!)),
-          Expanded(child: TextField(controller: kycCtl, decoration: const InputDecoration(hintText: 'ID number'))),
-          IconButton(icon: const Icon(Icons.verified_user), onPressed: _verify),
-        ]),
-        Text(kycMsg),
-        const SizedBox(height: 16),
-        const Text('Role switcher — one account, guest + owner profiles.'),
+        const SectionHeader(title: 'Identity'),
+        const SizedBox(height: 8),
+        Container(padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('NIN/BVN verification — required before first payment.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            Row(children: [
+              DropdownButton<String>(value: kycType, items: const [DropdownMenuItem(value: 'nin', child: Text('NIN')), DropdownMenuItem(value: 'bvn', child: Text('BVN'))], onChanged: (v) => setState(() => kycType = v!)),
+              Expanded(child: TextField(controller: kycCtl, decoration: const InputDecoration(hintText: 'ID number'))),
+              IconButton(icon: const Icon(Icons.verified_user, color: ShortlefyColors.navy), onPressed: _verify),
+            ]),
+            if (kycMsg.isNotEmpty) Text(kycMsg, style: const TextStyle(color: ShortlefyColors.maroon)),
+          ])),
+        const SizedBox(height: 14),
+        const SectionHeader(title: 'Account'),
+        const SizedBox(height: 8),
+        Container(padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Role — one account, guest + owner profiles.', style: TextStyle(fontSize: 13, color: Colors.grey)),
         DropdownButton<AppRole>(value: role, items: const [DropdownMenuItem(value: AppRole.guest, child: Text('Guest')), DropdownMenuItem(value: AppRole.owner, child: Text('Owner')), DropdownMenuItem(value: AppRole.admin, child: Text('Admin'))], onChanged: (v) async {
           if (v == null) return;
           // Owner mode requires a server-approved owner profile (never self-granted).
@@ -69,8 +82,15 @@ class _PState extends ConsumerState<ProfileScreen> {
           }
           ref.read(roleProvider.notifier).state = v;
         }),
-        const SizedBox(height: 16),
-        const Text('Display currency (cosmetic only — all charges NGN).'),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        const SectionHeader(title: 'Preferences'),
+        const SizedBox(height: 8),
+        Container(padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Display currency (cosmetic only — all charges NGN).', style: TextStyle(fontSize: 13, color: Colors.grey)),
         DropdownButton<String>(value: currency, items: const [DropdownMenuItem(value: 'NGN', child: Text('NGN ₦')), DropdownMenuItem(value: 'USD', child: Text('USD \$')), DropdownMenuItem(value: 'GBP', child: Text('GBP £')), DropdownMenuItem(value: 'EUR', child: Text('EUR €'))], onChanged: (v) async {
           if (v == null) return;
           final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
@@ -84,8 +104,15 @@ class _PState extends ConsumerState<ProfileScreen> {
           await api.patch('/account/preferences', {'display_language': v});
           setState(() => language = v);
         }),
-        const SizedBox(height: 16),
-        const Text('Change password (email users)'),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        const SectionHeader(title: 'Security'),
+        const SizedBox(height: 8),
+        Container(padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Change password (email users).', style: TextStyle(fontSize: 13, color: Colors.grey)),
         Row(children: [Expanded(child: TextField(controller: pwCur, obscureText: true, decoration: const InputDecoration(hintText: 'Current'))),
           Expanded(child: TextField(controller: pwNew, obscureText: true, decoration: const InputDecoration(hintText: 'New (8+)'))),
           IconButton(icon: const Icon(Icons.key), onPressed: () async {
@@ -95,24 +122,35 @@ class _PState extends ConsumerState<ProfileScreen> {
               if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password updated.')));
             } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
           })]),
+          ])),
+        const SizedBox(height: 14),
+        const SectionHeader(title: 'Notifications'),
+        const SizedBox(height: 8),
+        if (notifications.isEmpty)
+          const EmptyState(icon: Icons.notifications_outlined, title: 'No notifications yet', subtitle: 'Booking, payout and message alerts land here.'),
+        for (final n in notifications.take(20))
+          Card(child: ListTile(title: Text(n['title'] ?? ''), subtitle: Text('${n['event']} · ${n['status']}'))),
+        const SizedBox(height: 14),
+        const SectionHeader(title: 'Privacy'),
+        const SizedBox(height: 8),
+        Container(padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('NDPA: request deletion of your data.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            TextButton(onPressed: () async {
+              final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+              await api.post('/account/deletion-request', {});
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deletion request recorded. ID documents purged on admin handling.')));
+            }, child: const Text('Request data deletion')),
+          ])),
         const SizedBox(height: 16),
-        const Text('Notifications'),
-        for (final n in notifications.take(20)) ListTile(title: Text(n['title'] ?? ''), subtitle: Text('${n['event']} · ${n['status']}')),
-        const SizedBox(height: 16),
-        const Text('Privacy (NDPA): request deletion of your data.'),
-        TextButton(onPressed: () async {
-          final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-          await api.post('/account/deletion-request', {});
-          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deletion request recorded. ID documents purged on admin handling.')));
-        }, child: const Text('Request data deletion')),
-        const SizedBox(height: 16),
-        TextButton(onPressed: () {
+        Center(child: TextButton(onPressed: () {
           // Stateless JWT sessions: sign-out drops the local token + role (server
           // holds no session to revoke; a stolen token lives until expiry).
           ref.read(apiProvider).token = null;
           ref.read(sessionProvider.notifier).state = null;
           ref.read(roleProvider.notifier).state = AppRole.guest;
-        }, child: const Text('Sign out', style: TextStyle(color: ShortlefyColors.alertTerracotta))),
+        }, child: const Text('Sign out', style: TextStyle(color: ShortlefyColors.alertTerracotta)))),
       ]));
   }
 }

@@ -43,6 +43,16 @@ class _OState extends ConsumerState<OnboardingScreen> {
     return Scaffold(appBar: AppBar(title: const Text('Become a Host')),
       body: Padding(padding: const EdgeInsets.all(20), child: Column(children: [
         Text(status),
+        const SizedBox(height: 8),
+        Row(children: [
+          for (var k = 0; k < 4; k++) ...[
+            Expanded(child: Container(height: 6,
+              decoration: BoxDecoration(color: k <= step ? ShortlefyColors.maroon : ShortlefyColors.line, borderRadius: BorderRadius.circular(3)))),
+            if (k < 3) const SizedBox(width: 6),
+          ],
+        ]),
+        Text('Step ${step + 1} of 4', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+        const SizedBox(height: 12),
         if (step == 0) ShortlefyButton(label: 'Create host profile', onPressed: _host),
         if (step == 1) Row(children: [Expanded(child: TextField(controller: kyc, decoration: const InputDecoration(hintText: 'NIN'))), IconButton(icon: const Icon(Icons.arrow_forward), onPressed: _verify)]),
         if (step == 2) Column(children: [TextField(controller: bankCode, decoration: const InputDecoration(hintText: 'Bank code')), TextField(controller: bankName, decoration: const InputDecoration(hintText: 'Bank name')), TextField(controller: acct, decoration: const InputDecoration(hintText: 'Account number')), ShortlefyButton(label: 'Verify bank account', onPressed: _bank)]),

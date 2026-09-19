@@ -237,7 +237,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
           Step(title: Text('Review'), content: Text('Guest-exact preview, then submit for verification.')),
         ])),
         const Divider(),
-        const Text('Listing settings (saved live via PATCH)'),
+        const SectionHeader(title: 'Listing settings'),
         TextField(controller: propCtl, decoration: const InputDecoration(labelText: 'Property ID')),
         Wrap(spacing: 8, children: [
           DropdownButton<String>(value: bookingMode, items: const [DropdownMenuItem(value: 'instant', child: Text('Instant')), DropdownMenuItem(value: 'request', child: Text('Request'))], onChanged: (v) => setState(() => bookingMode = v!)),
@@ -254,7 +254,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Archived (history kept).')));
         }, primary: false, destructive: true),
         const Divider(),
-        const Text('Step 1 — Basics (creates a draft)'),
+        const SectionHeader(title: 'Step 1 — Basics'),
         FutureBuilder(future: _locations(), builder: (ctx, snap) => DropdownButton<String>(value: locId, hint: const Text('Neighborhood'),
           items: [for (final l in locations) DropdownMenuItem(value: l['id'] as String, child: Text('${l['neighborhood']}, ${l['city']}'))],
           onChanged: (v) => setState(() => locId = v))),
@@ -268,7 +268,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
         Row(children: [Expanded(child: TextField(controller: fMin, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min nights'))), Expanded(child: TextField(controller: fMax, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max nights (opt)'))), Expanded(child: TextField(controller: fAdvance, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Advance hrs')))]),
         ShortlefyButton(label: 'Create draft', onPressed: _createFull),
         const Divider(),
-        const Text('Step 3 — Amenities (§7.6 taxonomy)'),
+        const SectionHeader(title: 'Step 3 — Amenities'),
         FutureBuilder(future: _loadTaxonomy(), builder: (ctx, snap) => Column(children: [
           for (final a in taxonomy)
             CheckboxListTile(value: pickedAmenities.contains(a['id']),
@@ -281,7 +281,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
           }, primary: false),
         ])),
         const Divider(),
-        const Text('Step 6 — Agreement (structured, versioned)'),
+        const SectionHeader(title: 'Step 6 — Agreement'),
         Row(children: [Expanded(child: TextField(controller: fIn, decoration: const InputDecoration(labelText: 'Check-in HH:MM'))), Expanded(child: TextField(controller: fOut, decoration: const InputDecoration(labelText: 'Check-out HH:MM')))]),
         TextField(controller: fRules, decoration: const InputDecoration(labelText: 'House rules (comma-separated)')),
         TextField(controller: fUtility, decoration: const InputDecoration(labelText: 'Utility terms')),
@@ -289,7 +289,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
         TextField(controller: fClauses, decoration: const InputDecoration(labelText: 'Custom clauses')),
         ShortlefyButton(label: 'Save agreement', onPressed: _saveAgreement, primary: false),
         const Divider(),
-        const Text('Step 4 — Media (photo ≤10MB, video ≤60s/100MB)'),
+        const SectionHeader(title: 'Step 4 — Media'),
         Row(children: [Expanded(child: TextField(controller: fDur, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'Video seconds (blank for photo)'))),
           IconButton(icon: const Icon(Icons.upload), onPressed: _uploadMedia),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _loadMedia)]),
@@ -305,7 +305,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
           ]),
         ),
         const Divider(),
-        const Text('Step 7 — Submit for verification (needs ≥8 photos + agreement)'),
+        const SectionHeader(title: 'Step 7 — Submit'),
         ShortlefyButton(label: 'Upload ownership proof (title/tenancy/mgmt doc photo)', onPressed: _uploadProof, primary: false),
         ShortlefyButton(label: 'Preview as guest', onPressed: () {
           if (propCtl.text.isEmpty) return;
@@ -313,7 +313,7 @@ class _PState extends ConsumerState<PropertiesScreen> {
         }, primary: false),
         ShortlefyButton(label: 'Submit', onPressed: _submit),
         const Divider(),
-        const Text('Team access (v1.5): scoped co-managers per property'),
+        const SectionHeader(title: 'Team access'),
         Row(children: [Expanded(child: TextField(controller: teamPhone, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'Co-manager phone'))),
           DropdownButton<String>(value: teamScope, items: const [DropdownMenuItem(value: 'calendar_only', child: Text('Calendar')), DropdownMenuItem(value: 'full', child: Text('Full'))], onChanged: (v) => setState(() => teamScope = v!)),
           IconButton(icon: const Icon(Icons.person_add), onPressed: () async {

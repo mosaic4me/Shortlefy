@@ -147,49 +147,99 @@ class _TState extends ConsumerState<TripsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final items = filtered;
     return Scaffold(
       backgroundColor: ShortlefyColors.canvas,
-      appBar: AppBar(title: const Text('Trips')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
-        children: [
-          const SectionHeader(title: 'My Stays'),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [for (final t in ['upcoming', 'active', 'past', 'cancelled'])
-            ChoiceChip(label: Text(t), selected: tab == t, onSelected: (_) => setState(() => tab = t))]),
-          for (final t in filtered) Card(child: ListTile(
-            title: Text(t['booking_code'] ?? ''),
-            subtitle: Text('${t['status']} · ${formatKobo(t['total_amount_kobo'] ?? 0)}${t['payment_mode'] == 'deposit' ? ' · deposit ${formatKobo(t['deposit_amount_kobo'] ?? 0)}' : ''}'
-              '${(t['status'] == 'reserved_unpaid' && t['reservation_expires_at'] != null) ? '\nHold expires: ${t['reservation_expires_at']}' : ''}'
-              '${t['status'] == 'reserved_unpaid' ? (t['owner_decision'] == 'approved' ? '\nOwner approved — complete payment now.' : '\nAwaiting owner approval.') : ''}'),
-            trailing: (t['status'] == 'confirmed' || t['status'] == 'checked_in' || (t['status'] as String).startsWith('reserved') || t['status'] == 'pending_payment_confirmation')
-                ? Row(mainAxisSize: MainAxisSize.min, children: [
-                    TextButton(onPressed: () => _stayDetails(Map<String, dynamic>.from(t)), child: const Text('Stay details')),
-                    TextButton(onPressed: () => _contactHost(Map<String, dynamic>.from(t)), child: const Text('Host')),
-                    PopupMenuButton<String>(onSelected: (v) {
-                      final m = Map<String, dynamic>.from(t);
-                      if (v == 'dispute') _openDispute(m);
-                      if (v == 'cancel') _cancel(m);
-                      if (v == 'extend') _extend(m);
-                      if (v == 'receipt') _receipt(m);
-                      if (v == 'balance') _payBalance(m);
-                    }, itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'dispute', child: Text('Open dispute')),
-                      PopupMenuItem(value: 'cancel', child: Text('Cancel booking')),
-                      PopupMenuItem(value: 'extend', child: Text('Extend stay')),
-                      PopupMenuItem(value: 'receipt', child: Text('Receipt')),
-                      PopupMenuItem(value: 'balance', child: Text('Pay balance')),
-                    ]),
-                    if (t['status'] == 'confirmed') TextButton(onPressed: () => _arrive(t['id']), child: const Text("I've arrived")),
-                    if (t['status'] == 'checked_in') TextButton(onPressed: () => _review(t['id']), child: const Text('Review')),
-                  ])
-                : (t['status'] == 'completed'
-                    ? Row(mainAxisSize: MainAxisSize.min, children: [
-                        TextButton(onPressed: () => _review(t['id']), child: const Text('Review')),
-                        TextButton(onPressed: () => _openDispute(Map<String, dynamic>.from(t)), child: const Text('Dispute')),
-                      ])
-                    : null)))],
+      appBar: AppBar(title: Text('Trips', style: ShortlefyType.headline(context, size: 20))),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
+          children: [
+            const SectionHeader(title: 'My Stays'),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, children: [for (final t in ['upcoming', 'active', 'past', 'cancelled'])
+              ChoiceChip(label: Text(t), selected: tab == t, selectedColor: ShortlefyColors.maroon.withValues(alpha: 0.12),
+                labelStyle: TextStyle(color: tab == t ? ShortlefyColors.maroon : Colors.grey, fontWeight: FontWeight.w600),
+                onSelected: (_) => setState(() => tab = t))]),
+            const SizedBox(height: 8),
+            if (items.isEmpty)
+              EmptyState(
+                icon: tab == 'past' ? Icons.card_travel : Icons.luggage,
+                title: tab == 'past' ? 'No past stays yet' : 'Nothing here yet',
+                subtitle: tab == 'past' ? 'Completed stays land here with receipts and reviews.' : 'When you book a stay it appears here with live status.',
+              ),
+            for (final t in items) _TripCard(
+              t: Map<String, dynamic>.from(t),
+              onDetails: () => _stayDetails(Map<String, dynamic>.from(t)),
+              onHost: () => _contactHost(Map<String, dynamic>.from(t)),
+              onMenu: (v) {
+                final m = Map<String, dynamic>.from(t);
+                if (v == 'dispute') _openDispute(m);
+                if (v == 'cancel') _cancel(m);
+                if (v == 'extend') _extend(m);
+                if (v == 'receipt') _receipt(m);
+                if (v == 'balance') _payBalance(m);
+              },
+              onArrive: t['status'] == 'confirmed' ? () => _arrive(t['id']) : null,
+              onReview: (t['status'] == 'checked_in' || t['status'] == 'completed') ? () => _review(t['id']) : null,
+              onDispute: t['status'] == 'completed' ? () => _openDispute(Map<String, dynamic>.from(t)) : null,
+            ),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// Reference-grade trip card: code + status pill, money lines, hold/approval
+/// callouts, quick actions + overflow menu.
+class _TripCard extends StatelessWidget {
+  final Map<String, dynamic> t;
+  final VoidCallback onDetails;
+  final VoidCallback onHost;
+  final ValueChanged<String> onMenu;
+  final VoidCallback? onArrive;
+  final VoidCallback? onReview;
+  final VoidCallback? onDispute;
+  const _TripCard({required this.t, required this.onDetails, required this.onHost, required this.onMenu, this.onArrive, this.onReview, this.onDispute});
+
+  @override
+  Widget build(BuildContext context) {
+    final status = '${t['status']}';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text(t['booking_code'] ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ShortlefyColors.navy))),
+          StatusPill(status: status),
+        ]),
+        const SizedBox(height: 4),
+        Text('${formatKobo(t['total_amount_kobo'] ?? 0)}${t['payment_mode'] == 'deposit' ? ' · deposit ${formatKobo(t['deposit_amount_kobo'] ?? 0)}' : ''}',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
+        if (status == 'reserved_unpaid' && t['reservation_expires_at'] != null)
+          Text('Hold expires: ${t['reservation_expires_at']}', style: const TextStyle(fontSize: 12, color: ShortlefyColors.maroon)),
+        if (status == 'reserved_unpaid')
+          Text(t['owner_decision'] == 'approved' ? 'Owner approved — complete payment now.' : 'Awaiting owner approval.',
+              style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 4, runSpacing: 4, children: [
+          TextButton(onPressed: onDetails, child: const Text('Stay details')),
+          TextButton(onPressed: onHost, child: const Text('Host')),
+          if (onArrive != null) TextButton(onPressed: onArrive, child: const Text("I've arrived")),
+          if (onReview != null) TextButton(onPressed: onReview, child: const Text('Review')),
+          if (onDispute != null) TextButton(onPressed: onDispute, child: const Text('Dispute', style: TextStyle(color: ShortlefyColors.maroon))),
+          PopupMenuButton<String>(onSelected: onMenu, itemBuilder: (_) => const [
+            PopupMenuItem(value: 'dispute', child: Text('Open dispute')),
+            PopupMenuItem(value: 'cancel', child: Text('Cancel booking')),
+            PopupMenuItem(value: 'extend', child: Text('Extend stay')),
+            PopupMenuItem(value: 'receipt', child: Text('Receipt')),
+            PopupMenuItem(value: 'balance', child: Text('Pay balance')),
+          ]),
+        ]),
+      ]      ),
     );
   }
 }
