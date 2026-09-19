@@ -177,6 +177,11 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 31 — empty-dashboard root cause + state machine (verified)
+- [x] Root cause (backend-log proof): phone is SIGNED OUT — `/bookings/mine`, `/wishlist/boards`, `/conversations/mine/list`, `/account/me` all 401 from 192.168.31.70. Overview swallowed it into silent ₦0s ("nothing showing")
+- [x] Overview is now a 4-state machine: signed_out → sign-in CTA card; not_owner → Become-a-Host CTA card; error → retry card; ok → hero + sections with honest per-section empties (no revenue / no stays)
+- [x] Num-safe `_kobo()` on all money lines (PG SUM can arrive as double — was an `as int` crash risk)
+- [x] Tests: app 10/10; analyze clean; rebuilt + reinstalled on phone
 ## Session 30 — calendar grid + real wizard (verified)
 - [x] Owner calendar: pure-Flutter month grid (no new deps) — booked days navy, manual blocks maroon, today ringed; month prev/next; tap-a-day dialog lists covering entries; legend + existing range list kept
 - [x] Properties wizard rebuilt as a real 7-step flow: labeled progress segments, Back/Continue paging, one card per step — Step 2 Structure (new `_saveStructure` PATCH), Step 5 Pricing (new `_savePricing` PATCH incl. booking/payment/cancel/hold), draft guard on steps 2–7, archive moved into Review step
