@@ -182,6 +182,10 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Global branded ErrorWidget safety net (never a dead grey screen from any build failure)
 - [x] Forecast null-safe; detail error-state widget-tested with dead API mock
 - [x] Tests: app 9/9 green; analyze clean; backend untouched (112/112 standing)
+## Session 28 — error-screen forensics (verified)
+- [x] New global ErrorWidget proved itself on-device (branded maroon/navy error instead of dead grey); first-run splash→onboarding path widget-tested green
+- [x] Relaunched to fully healthy Discover with live data (navy active tab proves fresh build); transient error unreproduced, no FATALs, noted as observation
+- [x] Tests: app 10/10 green (incl. first-run regression test)
 ## Session 26 — unification + enrichment sweep (verified)
 - [x] Shared EmptyState + StatusPill (booking/verification/payment/dispute states, one visual language) with widget contracts
 - [x] Trips rebuilt: white cards, StatusPill, maroon tab chips, pull-to-refresh, per-tab empty states
