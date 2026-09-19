@@ -108,7 +108,7 @@ class _WState extends ConsumerState<WalletScreen> {
               const SizedBox(height: 14),
               const SectionHeader(title: 'Forecast'),
               const SizedBox(height: 8),
-              for (final f in forecast) Card(child: ListTile(title: Text('${f['booking_code']}'), subtitle: Text('releases ${f['available_at']}'), trailing: Text(formatKobo(f['amount_kobo'] ?? 0)))),
+              for (final f in forecast) Card(child: ListTile(title: Text('${f['booking_code']}'), subtitle: Text('releases ${f['available_at'] ?? 'after check-in'}'), trailing: Text(formatKobo(f['amount_kobo'] ?? 0)))),
               const SizedBox(height: 14),
               const SectionHeader(title: 'Ledger'),
               const SizedBox(height: 8),

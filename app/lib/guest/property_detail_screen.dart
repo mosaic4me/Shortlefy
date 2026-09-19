@@ -25,6 +25,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
   Map<String, dynamic>? host;
   List<dynamic> reviews = [];
   bool agreed = false;
+  bool failed = false;
   int photoIndex = 0;
   final _galleryCtl = PageController();
 
@@ -35,11 +36,17 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
   void dispose() { _galleryCtl.dispose(); super.dispose(); }
 
   Future<void> _load() async {
-    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-    final d = await api.get('/properties/${widget.id}');
-    try { host = Map<String, dynamic>.from(await api.get('/properties/${widget.id}/host')); } catch (_) {}
-    try { reviews = await api.get('/reviews/property/${widget.id}') as List? ?? []; } catch (_) {}
-    setState(() => p = Map<String, dynamic>.from(d as Map));
+    try {
+      final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+      final d = await api.get('/properties/${widget.id}');
+      try { host = Map<String, dynamic>.from(await api.get('/properties/${widget.id}/host')); } catch (_) {}
+      try { reviews = await api.get('/reviews/property/${widget.id}') as List? ?? []; } catch (_) {}
+      if (!mounted) return;
+      setState(() { p = Map<String, dynamic>.from(d as Map); failed = false; });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => failed = true);
+    }
   }
 
   Future<void> _contactHost() async {
@@ -64,7 +71,20 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (p == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (p == null) {
+      return Scaffold(
+        backgroundColor: ShortlefyColors.canvas,
+        appBar: AppBar(leading: BackButton(onPressed: () => Navigator.pop(context))),
+        body: Center(child: failed
+            ? Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('Couldn’t load this stay.', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                const Text('Check your connection and retry.', style: TextStyle(color: Colors.grey)),
+                const SizedBox(height: 12),
+                ShortlefyButton(label: 'Retry', onPressed: () { setState(() => failed = false); _load(); }),
+              ])
+            : const CircularProgressIndicator()),
+      );
+    }
     final media = (p!['media'] as List? ?? []);
     final amenities = (p!['amenities'] as List? ?? []);
     final isInstant = p!['booking_mode'] == 'instant';

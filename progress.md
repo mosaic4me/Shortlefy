@@ -177,6 +177,11 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 27 — dead-screen hunt (verified)
+- [x] Root cause class found: unguarded loads (detail, calendar) leftgrey/spinner traps on any API failure — all guarded with designed error UI + retry
+- [x] Global branded ErrorWidget safety net (never a dead grey screen from any build failure)
+- [x] Forecast null-safe; detail error-state widget-tested with dead API mock
+- [x] Tests: app 9/9 green; analyze clean; backend untouched (112/112 standing)
 ## Session 26 — unification + enrichment sweep (verified)
 - [x] Shared EmptyState + StatusPill (booking/verification/payment/dispute states, one visual language) with widget contracts
 - [x] Trips rebuilt: white cards, StatusPill, maroon tab chips, pull-to-refresh, per-tab empty states

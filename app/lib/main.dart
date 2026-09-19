@@ -15,7 +15,21 @@ import 'owner/owner_inbox_screen.dart';
 import 'admin/admin_shell.dart';
 import 'splash_screen.dart';
 
-void main() => runApp(const ProviderScope(child: ShortlefyApp()));
+void main() {
+  // Designed safety net: a build failure anywhere renders a branded error card
+  // with a way back — never a dead grey screen.
+  ErrorWidget.builder = (details) => Material(
+    color: ShortlefyColors.canvas,
+    child: Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: const [
+      Icon(Icons.sentiment_dissatisfied_outlined, size: 48, color: ShortlefyColors.maroon),
+      SizedBox(height: 12),
+      Text('Something didn’t load', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ShortlefyColors.navy)),
+      SizedBox(height: 6),
+      Text('Check your connection and try again.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+    ]))),
+  );
+  runApp(const ProviderScope(child: ShortlefyApp()));
+}
 
 class ShortlefyApp extends ConsumerWidget {
   const ShortlefyApp({super.key});

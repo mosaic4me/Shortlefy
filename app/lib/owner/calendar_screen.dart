@@ -30,15 +30,30 @@ class _CState extends ConsumerState<CalendarScreen> {
 
   bool get _all => propId == null || propId == 'ALL';
 
+  String? loadError;
+
   Future<void> _load() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-    if (_all) {
+    try {
+      if (_all) {
       final r = await api.get('/bookings/owner/calendar?from=${fromCtl.text}&to=${toCtl.text}');
-      setState(() => blocked = [...(r['bookings'] as List? ?? []).map((b) => {'s': b['check_in_date'], 'e': b['check_out_date'], 'kind': 'booking:${b['status']}', 'title': b['title']}), ...(r['blocks'] as List? ?? []).map((b) => {'s': b['start_date'], 'e': b['end_date'], 'kind': 'block', 'id': b['id'], 'title': b['title']})]);
+      if (!mounted) return;
+      setState(() {
+        blocked = [...(r['bookings'] as List? ?? []).map((b) => {'s': b['check_in_date'], 'e': b['check_out_date'], 'kind': 'booking:${b['status']}', 'title': b['title']}), ...(r['blocks'] as List? ?? []).map((b) => {'s': b['start_date'], 'e': b['end_date'], 'kind': 'block', 'id': b['id'], 'title': b['title']})];
+        loadError = null;
+      });
       return;
     }
     final r = await api.get('/properties/$propId/availability?from=${fromCtl.text}&to=${toCtl.text}');
-    setState(() => blocked = (r['blocked'] as List? ?? []));
+      if (!mounted) return;
+      setState(() {
+        blocked = (r['blocked'] as List? ?? []);
+        loadError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => loadError = 'Couldn’t load calendar. Check connection and retry.');
+    }
   }
 
   Future<void> _block() async {
@@ -77,6 +92,10 @@ class _CState extends ConsumerState<CalendarScreen> {
             })]),
         ],
         const SizedBox(height: 8),
+        if (loadError != null)
+          Container(padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+            child: Text(loadError!, style: const TextStyle(color: ShortlefyColors.maroon))),
         for (final b in blocked)
           Card(child: ListTile(title: Text('${b['s']} → ${b['e']} (${b['kind'] ?? ''})${b['title'] != null ? ' · ${b['title']}' : ''}'),
             trailing: (b['kind'] == 'block' && b['id'] != null) ? IconButton(icon: const Icon(Icons.delete), onPressed: () async {
