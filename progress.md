@@ -177,6 +177,12 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 32 — OTP invalid root cause + canonical phones (verified)
+- [x] Root cause (DB proof): verify attempts used a DIFFERENT phone string than the request (challenge `attempt_count=0`, still live) — user re-typed the number between taps; server compared verbatim → 401
+- [x] Fix both ends: `src/common/phone.ts` `normPhone()` (+234/234/0 → 0-leading, strips separators) applied to signup, otp/request, otp/verify, login + team-invite lookup; Flutter `_normPhone` mirror + code trim in auth screen
+- [x] Live PG users normalized to 0-form; demo.seed.sql updated to match (reseed-safe)
+- [x] Verified live: signup `0803 333 4444` → request `08033334444` → verify `+2348033334444` = 201 + token; test user cleaned
+- [x] Tests: backend 115/115 (new session32 spec), app 10/10; analyze clean; backend rebuilt+restarted, app rebuilt+reinstalled
 ## Session 31 — empty-dashboard root cause + state machine (verified)
 - [x] Root cause (backend-log proof): phone is SIGNED OUT — `/bookings/mine`, `/wishlist/boards`, `/conversations/mine/list`, `/account/me` all 401 from 192.168.31.70. Overview swallowed it into silent ₦0s ("nothing showing")
 - [x] Overview is now a 4-state machine: signed_out → sign-in CTA card; not_owner → Become-a-Host CTA card; error → retry card; ok → hero + sections with honest per-section empties (no revenue / no stays)

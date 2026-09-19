@@ -18,12 +18,12 @@ DELETE FROM bookings WHERE id = '88888888-8888-8888-8888-888888888888';
 DELETE FROM properties WHERE id IN ('55555555-5555-5555-5555-555555555555','66666666-6666-6666-6666-666666666666','77777777-7777-7777-7777-777777777777','a0000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000002','a0000000-0000-0000-0000-000000000003','a0000000-0000-0000-0000-000000000004','a0000000-0000-0000-0000-000000000005','a0000000-0000-0000-0000-000000000006','a0000000-0000-0000-0000-000000000007');
 DELETE FROM curated_collections WHERE id = '99999999-9999-9999-9999-999999999999';
 INSERT INTO users (id, phone_number, email, full_name, identity_status, identity_provider, identity_reference)
-VALUES ('11111111-1111-1111-1111-111111111111', '+2348012345678', 'guest@demo.shortlefy', 'Adaeze Demo', 'verified', 'youverify', 'demo_stub')
+VALUES ('11111111-1111-1111-1111-111111111111', '08012345678', 'guest@demo.shortlefy', 'Adaeze Demo', 'verified', 'youverify', 'demo_stub')
 ON CONFLICT (id) DO NOTHING;
 
 -- Demo owner user + approved profile + verified bank
 INSERT INTO users (id, phone_number, email, full_name, identity_status, identity_provider, identity_reference)
-VALUES ('22222222-2222-2222-2222-222222222222', '+2348098765432', 'owner@demo.shortlefy', 'Chidinma Demo', 'verified', 'youverify', 'demo_stub')
+VALUES ('22222222-2222-2222-2222-222222222222', '08098765432', 'owner@demo.shortlefy', 'Chidinma Demo', 'verified', 'youverify', 'demo_stub')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO owner_profiles (id, user_id, business_name, is_business, onboarding_status)

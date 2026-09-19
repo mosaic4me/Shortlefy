@@ -27,18 +27,27 @@ class _AuthState extends ConsumerState<AuthScreen> {
     ref.read(sessionProvider.notifier).state = token;
   }
 
+  // Canonical phone form (mirrors backend normPhone): request and verify must
+  // send the SAME string even if the user re-types +234… vs 080… between taps.
+  static String _normPhone(String raw) {
+    var s = raw.replaceAll(RegExp(r'[\s\-.()]'), '');
+    if (s.startsWith('+234')) { s = '0${s.substring(4)}'; } else if (s.startsWith('234') && s.length > 10) { s = '0${s.substring(3)}'; }
+    return s;
+  }
+
   Future<void> _requestOtp() async {
     try {
       final api = ref.read(apiProvider);
-      await api.post('/auth/signup', {'phone_number': phoneCtl.text, 'full_name': nameCtl.text.isEmpty ? 'Guest' : nameCtl.text, 'ndpa_consent': ndpa});
-      await api.post('/auth/otp/request', {'phone_number': phoneCtl.text});
+      final phone = _normPhone(phoneCtl.text);
+      await api.post('/auth/signup', {'phone_number': phone, 'full_name': nameCtl.text.isEmpty ? 'Guest' : nameCtl.text, 'ndpa_consent': ndpa});
+      await api.post('/auth/otp/request', {'phone_number': phone});
       setState(() { otpSent = true; err = ''; });
     } catch (e) { setState(() => err = '$e'); }
   }
 
   Future<void> _verifyOtp() async {
     try {
-      final r = await ref.read(apiProvider).post('/auth/otp/verify', {'phone_number': phoneCtl.text, 'code': otpCtl.text});
+      final r = await ref.read(apiProvider).post('/auth/otp/verify', {'phone_number': _normPhone(phoneCtl.text), 'code': otpCtl.text.trim()});
       _authed(r['access_token']);
     } catch (e) { setState(() => err = '$e'); }
   }

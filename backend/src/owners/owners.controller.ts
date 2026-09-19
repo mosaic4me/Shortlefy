@@ -2,6 +2,7 @@ import { Body, Controller, Inject, Post, Req, UseGuards, BadRequestException, Fo
 import { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module';
 import { JwtGuard } from '../auth/jwt.guard';
+import { normPhone } from '../common/phone';
 
 // Owner onboarding FSM (§8.1): guest -> become_host -> bank verify -> host terms -> pending_review -> (admin) approved/rejected/suspended.
 // Bank account name resolved via Paystack/Monnify account-resolution endpoint — never trusting manual entry.
@@ -102,7 +103,7 @@ export class OwnersController {
     if (!owner) throw new BadRequestException('not_an_owner');
     const prop = (await this.db.query(`SELECT id FROM properties WHERE id=$1 AND owner_profile_id=$2`, [b.property_id, owner.id])).rows[0];
     if (!prop) throw new ForbiddenException('not_your_property');
-    const user = (await this.db.query(`SELECT id FROM users WHERE phone_number=$1`, [b.phone_number])).rows[0];
+    const user = (await this.db.query(`SELECT id FROM users WHERE phone_number=$1`, [normPhone(b.phone_number)])).rows[0];
     if (!user) throw new BadRequestException('user_not_found');
     const scope = b.permission_scope === 'full' ? 'full' : 'calendar_only';
     const { rows } = await this.db.query(
