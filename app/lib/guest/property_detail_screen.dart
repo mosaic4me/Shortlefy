@@ -24,6 +24,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
   Map<String, dynamic>? p;
   Map<String, dynamic>? host;
   List<dynamic> reviews = [];
+  List<dynamic> similar = [];
   bool agreed = false;
   bool failed = false;
   int photoIndex = 0;
@@ -36,23 +37,43 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
   void dispose() { _galleryCtl.dispose(); super.dispose(); }
 
   Future<void> _load() async {
+    setState(() => failed = false);
     try {
       final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-      final d = await api.get('/properties/${widget.id}');
-      try { host = Map<String, dynamic>.from(await api.get('/properties/${widget.id}/host')); } catch (_) {}
-      try { reviews = await api.get('/reviews/property/${widget.id}') as List? ?? []; } catch (_) {}
+      final d = await api.get('/properties/${widget.id}').timeout(const Duration(seconds: 20));
+      try { host = Map<String, dynamic>.from(await api.get('/properties/${widget.id}/host').timeout(const Duration(seconds: 15))); } catch (_) {}
+      try { reviews = await api.get('/reviews/property/${widget.id}').timeout(const Duration(seconds: 15)) as List? ?? []; } catch (_) {}
       if (!mounted) return;
-      setState(() { p = Map<String, dynamic>.from(d as Map); failed = false; });
+      setState(() { p = Map<String, dynamic>.from(d as Map); });
+      _loadSimilar();
     } catch (_) {
       if (!mounted) return;
       setState(() => failed = true);
     }
   }
 
+  // Similar stays (§7.3): same-city inventory, self excluded, never mocked.
+  Future<void> _loadSimilar() async {
+    try {
+      final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+      final city = (p?['city'] ?? '') as String;
+      final found = await api.get('/properties/search?city=${Uri.encodeComponent(city)}').timeout(const Duration(seconds: 15)) as List? ?? [];
+      if (!mounted) return;
+      setState(() => similar = found.where((e) => '${e['id']}' != widget.id).take(6).toList());
+    } catch (_) {}
+  }
+
   Future<void> _contactHost() async {
     // Schedule = open a real host thread (tour questions, date checks). Never a
     // fake booking — conversations resolve the owner server-side.
-    if (host?['owner_profile_id'] == null) return;
+    if (ref.read(sessionProvider) == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in to message your host.')));
+      return;
+    }
+    if (host?['owner_profile_id'] == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Host contact unavailable for this stay.')));
+      return;
+    }
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
       await api.post('/conversations', {'owner_profile_id': host!['owner_profile_id']});
@@ -91,7 +112,11 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
     final rating = (p!['average_rating'] as num?)?.toDouble();
     return Scaffold(
       backgroundColor: ShortlefyColors.canvas,
-      body: CustomScrollView(
+      body: RefreshIndicator(
+        onRefresh: _load,
+        color: ShortlefyColors.maroon,
+        backgroundColor: Colors.white,
+        child: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
             child: Stack(children: [
@@ -106,10 +131,16 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                           controller: _galleryCtl,
                           itemCount: media.length,
                           onPageChanged: (i) => setState(() => photoIndex = i),
-                          itemBuilder: (_, i) => media[i]['media_type'] == 'video'
-                              ? _TourPlayer(url: media[i]['url'] ?? '', label: 'Watch tour · ${media[i]['duration_seconds'] ?? '?'}s')
-                              : Image.network(media[i]['url'], fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => Container(color: ShortlefyColors.bone)),
+                          itemBuilder: (_, i) {
+                            final m = Map<String, dynamic>.from(media[i] as Map? ?? {});
+                            final url = (m['url'] ?? '') as String;
+                            if (url.isEmpty) return Container(color: ShortlefyColors.bone);
+                            if (m['media_type'] == 'video') {
+                              return _TourPlayer(url: url, label: 'Watch tour · ${m['duration_seconds'] ?? '?'}s');
+                            }
+                            return Image.network(url, fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(color: ShortlefyColors.bone));
+                          },
                         ),
                 ),
               ),
@@ -188,13 +219,30 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                     zoomControlsEnabled: false,
                   ))),
                 if (host != null) ...[
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    Text('Hosted by ${host!['host_name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w600, color: ShortlefyColors.ink)),
-                    const SizedBox(width: 6),
-                    const VerifiedBadge(),
-                    if (host!['response_rate'] != null) Text(' · ${(100 * (host!['response_rate'] as num)).toStringAsFixed(0)}% response', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                  ]),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                    child: Row(children: [
+                      Container(width: 52, height: 52,
+                        decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.maroon),
+                        alignment: Alignment.center,
+                        child: Text((host!['host_name'] ?? 'H').toString().isNotEmpty ? (host!['host_name'] as String).substring(0, 1).toUpperCase() : 'H',
+                            style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800))),
+                      const SizedBox(width: 12),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Flexible(child: Text('Hosted by ${host!['host_name'] ?? 'Host'}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: ShortlefyColors.ink))),
+                          const SizedBox(width: 6),
+                          const VerifiedBadge(),
+                        ]),
+                        const SizedBox(height: 2),
+                        Text(_hostSince(host),
+                            style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                        if (host!['response_rate'] != null) Text('${(100 * (host!['response_rate'] as num)).toStringAsFixed(0)}% response rate', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                      ])),
+                    ]),
+                  ),
                 ],
                 const SizedBox(height: 14),
                 const SectionHeader(title: 'Amenities'),
@@ -221,17 +269,59 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                 for (final r in reviews.take(5))
                   ListTile(title: Text(r['comment'] ?? ''), subtitle: Text('★ ${r['overall_rating']} · clean ${r['cleanliness']} · accur ${r['accuracy']} · comm ${r['communication']} · loc ${r['location_rating']} · val ${r['value']}')),
                 TextButton(onPressed: () async {
-                  final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-                  final boards = await api.get('/wishlist/boards') as List? ?? [];
-                  if (boards.isEmpty || !context.mounted) return;
-                  final b = boards.first;
-                  await api.post("/wishlist/boards/${b['id']}/items", {'property_id': widget.id});
-                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to wishlist.')));
+                  if (ref.read(sessionProvider) == null) {
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in to save stays to your wishlist.')));
+                    return;
+                  }
+                  try {
+                    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+                    final boards = await api.get('/wishlist/boards') as List? ?? [];
+                    if (!context.mounted) return;
+                    if (boards.isEmpty) {
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Create a board in Wishlist first, then save this stay.')));
+                      return;
+                    }
+                    final b = boards.first;
+                    await api.post("/wishlist/boards/${b['id']}/items", {'property_id': widget.id});
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to wishlist.')));
+                  } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
                 }, child: const Text('Save to wishlist')),
+                const SizedBox(height: 14),
+                // Similar stays (§7.3): same-city inventory, self excluded.
+                if (similar.isNotEmpty) ...[
+                  const SectionHeader(title: 'Similar stays nearby'),
+                  const SizedBox(height: 10),
+                  SizedBox(height: 210, child: ListView(scrollDirection: Axis.horizontal, children: [
+                    for (final s in similar)
+                      GestureDetector(
+                        onTap: () => Navigator.pushReplacement(context, MaterialPageRoute(
+                            builder: (_) => PropertyDetailScreen(id: '${s['id']}', checkIn: widget.checkIn, checkOut: widget.checkOut, guests: widget.guests))),
+                        child: Container(width: 160, margin: const EdgeInsets.only(right: 12),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Container(height: 120,
+                              decoration: BoxDecoration(
+                                borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                                color: ShortlefyColors.bone,
+                                image: ((s['cover_url'] ?? s['first_photo']) != null)
+                                    ? DecorationImage(image: NetworkImage(s['cover_url'] ?? s['first_photo']), fit: BoxFit.cover)
+                                    : null,
+                              )),
+                            Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('${s['title'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: ShortlefyColors.ink)),
+                              Text('₦${(((s['base_nightly_rate_kobo'] ?? 0) as num) / 100).toStringAsFixed(0)}/night',
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: ShortlefyColors.ink, fontFeatures: [FontFeature.tabularFigures()])),
+                            ])),
+                          ])),
+                      ),
+                  ])),
+                ],
               ]),
             ),
           ),
         ],
+        ),
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
@@ -254,6 +344,20 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
     final rules = ((a['house_rules'] as List?) ?? []).map((r) => '• ${r['label'] ?? r['code'] ?? r}').join('\n');
     return '$rules\n${a['utility_terms'] ?? ''}\n${a['custom_clauses'] ?? ''}\nDamage deposit: ${a['damage_deposit_kobo'] ?? 0} kobo';
   }
+
+  // "Host since YYYY" from whichever timestamp the API returns (created_at /
+  // host_since / verified_at). Falls back to a trust line when absent.
+  String _hostSince(Map<String, dynamic>? h) {
+    if (h == null) return 'Verified Shortlefy host';
+    for (final k in const ['host_since', 'created_at', 'verified_at', 'member_since']) {
+      final v = h[k];
+      if (v is String && v.length >= 4) {
+        final year = RegExp(r'\d{4}').firstMatch(v)?.group(0);
+        if (year != null) return 'Hosting since $year';
+      }
+    }
+    return 'Verified Shortlefy host';
+  }
 }
 
 /// Walkthrough tour player (§7.3 "Watch tour"): streams the owner's reel with
@@ -274,6 +378,7 @@ class _TourPlayerState extends State<_TourPlayer> {
   @override
   void initState() {
     super.initState();
+    if (widget.url.isEmpty) { _error = 'no tour uploaded'; return; }
     _ctl = VideoPlayerController.networkUrl(Uri.parse(widget.url))
       ..initialize().then((_) { if (mounted) setState(() {}); }).catchError((e) {
         if (mounted) setState(() => _error = '$e');

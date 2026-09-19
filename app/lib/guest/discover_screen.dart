@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -35,12 +37,14 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
   List<dynamic> taxonomy = [];
   final Set<String> pickedAmen = {};
   final askCtl = TextEditingController();
+  Timer? _debounce;
 
   @override
   void initState() { super.initState(); _load(); }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     searchCtl.dispose(); inCtl.dispose(); outCtl.dispose(); guestsCtl.dispose();
     maxPriceCtl.dispose(); bedsCtl.dispose(); bathsCtl.dispose(); askCtl.dispose();
     super.dispose();
@@ -72,12 +76,15 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
   }
 
   Future<void> _suggest(String text) async {
+    _debounce?.cancel();
     if (text.isEmpty) { setState(() => suggestions = []); return; }
-    try {
-      suggestions = await (ref.read(apiProvider)..token = ref.read(sessionProvider)).get('/properties/locations?q=${Uri.encodeComponent(text)}') as List? ?? [];
-    } catch (_) { suggestions = []; }
-    if (!mounted) return;
-    setState(() {});
+    _debounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final found = await (ref.read(apiProvider)..token = ref.read(sessionProvider)).get('/properties/locations?q=${Uri.encodeComponent(text)}') as List? ?? [];
+        if (!mounted) return;
+        setState(() => suggestions = found);
+      } catch (_) { if (mounted) setState(() => suggestions = []); }
+    });
   }
 
   Future<void> _taxonomy() async {
@@ -169,6 +176,18 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
     return 'Lagos, NG';
   }
 
+  // Live stat trio (reference rhythm): counts derived from the live result
+  // set — never mocked, honest when empty.
+  Widget _statTrio() {
+    final cities = {for (final p in results) '${p['city'] ?? ''}'}.where((c) => c.isNotEmpty).length;
+    final instant = results.where((p) => p['booking_mode'] == 'instant').length;
+    return StatTrio(tiles: [
+      StatTile(icon: Icons.apartment_outlined, caption: 'Verified stays', value: '${results.length}'),
+      StatTile(icon: Icons.place_outlined, caption: 'Cities', value: '$cities'),
+      StatTile(icon: Icons.bolt_outlined, caption: 'Instant book', value: '$instant'),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final hero = results.isNotEmpty ? Map<String, dynamic>.from(results.first) : null;
@@ -180,7 +199,21 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
     final loadingResults = loading && results.isEmpty && collections.isEmpty;
     return Scaffold(
       backgroundColor: ShortlefyColors.canvas,
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 56, 20, 110), children: [
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 78),
+        child: GestureDetector(
+          onTap: _openConcierge,
+          child: Container(width: 56, height: 56,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.navy,
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 14)]),
+            child: const Icon(Icons.auto_awesome, color: Colors.white, size: 26)),
+        ),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        color: ShortlefyColors.maroon,
+        backgroundColor: Colors.white,
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 56, 20, 110), children: [
               // Header: location pin + label · bell + identity.
               Row(children: [
                 Container(width: 48, height: 48,
@@ -214,6 +247,8 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                   title: Text('${s['neighborhood'] ?? ''}, ${s['city'] ?? ''}'),
                   onTap: () { searchCtl.text = '${s['city']}'; setState(() => suggestions = []); _load(); },
                 )],
+              const SizedBox(height: 14),
+              _statTrio(),
               const SizedBox(height: 18),
               // Admin-curated collections (never algorithmic in v1).
               if (collections.isNotEmpty)
@@ -265,25 +300,16 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                     Text('Check your connection or try different dates and filters.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
                   ])),
               if (results.isNotEmpty && mapView)
-                SizedBox(height: 420, child: Stack(children: [
-                  GoogleMap(
-                    initialCameraPosition: const CameraPosition(target: LatLng(6.45, 3.39), zoom: 11),
-                    markers: {
-                      for (final p in results)
-                        if (p['approx_lat'] != null && p['approx_lng'] != null)
-                          Marker(markerId: MarkerId('${p['id']}'), position: LatLng((p['approx_lat'] as num).toDouble(), (p['approx_lng'] as num).toDouble()),
-                            infoWindow: InfoWindow(title: p['title'] ?? '', snippet: p['neighborhood'] ?? ''),
-                            onTap: () => _openDetail(Map<String, dynamic>.from(p))),
-                    },
-                  ),
-                  Positioned(right: 12, bottom: 12, child: GestureDetector(
-                    onTap: _openConcierge,
-                    child: Container(width: 52, height: 52,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.navy,
-                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 12)]),
-                      child: const Icon(Icons.auto_awesome, color: Colors.white)),
-                  )),
-                ])),
+                SizedBox(height: 420, child: GoogleMap(
+                  initialCameraPosition: const CameraPosition(target: LatLng(6.45, 3.39), zoom: 11),
+                  markers: {
+                    for (final p in results)
+                      if (p['approx_lat'] != null && p['approx_lng'] != null)
+                        Marker(markerId: MarkerId('${p['id']}'), position: LatLng((p['approx_lat'] as num).toDouble(), (p['approx_lng'] as num).toDouble()),
+                          infoWindow: InfoWindow(title: p['title'] ?? '', snippet: p['neighborhood'] ?? ''),
+                          onTap: () => _openDetail(Map<String, dynamic>.from(p))),
+                  },
+                )),
               if (results.isNotEmpty && !mapView)
                 for (final p in rest)
                   PropertyCard(
@@ -297,6 +323,7 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
                     onTap: () => _openDetail(Map<String, dynamic>.from(p)),
                   ),
             ]),
+      ),
     );
   }
 }

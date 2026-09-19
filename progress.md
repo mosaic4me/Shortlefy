@@ -177,6 +177,19 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 29 — screen-to-screen PRD recheck + production polish (verified)
+- [x] Discover: pull-to-refresh, live StatTrio (verified stays/cities/instant), 350ms search debounce, global concierge FAB in both map+list views
+- [x] Detail blank-screen hardening: 20s load timeout (spinner can never hang), null-safe gallery (bad media URL renders bone tile, never a build crash), empty tour URL short-circuits, pull-to-refresh, signed-in guard on Schedule/wishlist
+- [x] Detail enrichment: host card (avatar initial + VerifiedBadge + "Hosting since YYYY" fallback), Similar stays rail (same-city, self excluded, tap-through)
+- [x] Trips review: 5 tappable star rows (cleanliness/accuracy/communication/location/value) + comment, posts full PRD body incl. property_id
+- [x] Inbox: per-message sent-time under bubbles, thread-list timestamps (HH:mm today, MMM d older), null-safe stamp helper
+- [x] Profile: identity header (maroon avatar initial + full_name + phone/email from /account/me, navy VerifiedBadge)
+- [x] Owner inbox rebuilt to unified standard: canvas, skeletons, SectionHeaders, EmptyStates, refresh, guest-matching bubbles, snackbar feedback on approve/decline/send
+- [x] Onboarding rebuilt: canvas, per-step loading, try/catch on every step with snackbars, NIN/BVN toggle, labeled progress bars, pending-review confirmation card
+- [x] Owner properties: property_type dropdown (8 types) wired to existing fType field
+- [x] Admin: audit log renders latest 200 per PRD (was take 100)
+- [x] Checkout: num-safe kobo cast (was `as int` crash risk on JSON doubles)
+- [x] Tests: app 10/10, package 18/18, backend 112/112; `flutter analyze` clean
 ## Session 27 — dead-screen hunt (verified)
 - [x] Root cause class found: unguarded loads (detail, calendar) leftgrey/spinner traps on any API failure — all guarded with designed error UI + retry
 - [x] Global branded ErrorWidget safety net (never a dead grey screen from any build failure)

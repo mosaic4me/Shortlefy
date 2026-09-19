@@ -312,7 +312,7 @@ class _AState extends ConsumerState<AdminShell> {
                 }),
               ])),
             const Text('Audit log (latest 200)'),
-            for (final a in audit.take(100)) ListTile(title: Text(a['action'] ?? ''), subtitle: Text('${a['target_table']} · ${a['created_at']}')),
+            for (final a in audit.take(200)) ListTile(title: Text(a['action'] ?? ''), subtitle: Text('${a['target_table']} · ${a['created_at']}')),
           ],
         ]))),
       ]),

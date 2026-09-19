@@ -32,7 +32,7 @@ class _CState extends ConsumerState<CheckoutScreen> {
   String _breakdown() {
     final q = quote;
     if (q == null) {
-      return 'Total: ${formatKobo(((widget.property['base_nightly_rate_kobo'] ?? 0) as int) * 2)} + fees (live breakdown at payment init)';
+      return 'Total: ${formatKobo(((widget.property['base_nightly_rate_kobo'] ?? 0) as num).toInt() * 2)} + fees (live breakdown at payment init)';
     }
     final lines = [
       '${formatKobo(q['nightly_rate_kobo'] ?? 0)} × ${q['nights']} nights',

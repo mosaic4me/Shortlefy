@@ -18,6 +18,8 @@ class _PState extends ConsumerState<ProfileScreen> {
   String kycMsg = '';
   String currency = 'NGN';
   String language = 'en';
+  String displayName = '';
+  String contactLine = '';
   List<dynamic> notifications = [];
   @override
   void initState() {
@@ -27,7 +29,16 @@ class _PState extends ConsumerState<ProfileScreen> {
         try {
         final me = await api.get('/account/me');
         notifications = await api.get('/notifications/mine') as List? ?? [];
-        if (mounted) setState(() { currency = me['display_currency'] ?? 'NGN'; language = me['display_language'] ?? 'en'; });
+        if (mounted) {
+          setState(() {
+          currency = me['display_currency'] ?? 'NGN';
+          language = me['display_language'] ?? 'en';
+          displayName = '${me['full_name'] ?? ''}';
+          final phone = '${me['phone_number'] ?? ''}';
+          final email = '${me['email'] ?? ''}';
+          contactLine = phone.isNotEmpty ? phone : email;
+          });
+        }
       } catch (_) {}
     });
   }
@@ -47,6 +58,25 @@ class _PState extends ConsumerState<ProfileScreen> {
       appBar: AppBar(title: Text('Profile', style: ShortlefyType.headline(context, size: 20))),
       backgroundColor: ShortlefyColors.canvas,
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 110), children: [
+        // Identity header: avatar initial + name + contact line from /account/me.
+        Container(padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+          child: Row(children: [
+            Container(width: 64, height: 64,
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.maroon),
+              alignment: Alignment.center,
+              child: Text(displayName.isNotEmpty ? displayName.substring(0, 1).toUpperCase() : 'S',
+                  style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800))),
+            const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(displayName.isNotEmpty ? displayName : 'Shortlefy guest',
+                  style: ShortlefyType.headline(context, size: 18)),
+              if (contactLine.isNotEmpty)
+                Text(contactLine, style: const TextStyle(fontSize: 13, color: Colors.grey)),
+            ])),
+            const VerifiedBadge(),
+          ])),
+        const SizedBox(height: 14),
         const SectionHeader(title: 'Identity'),
         const SizedBox(height: 8),
         Container(padding: const EdgeInsets.all(16),

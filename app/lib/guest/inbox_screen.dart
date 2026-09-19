@@ -84,6 +84,24 @@ class _IState extends ConsumerState<InboxScreen> {
     } catch (_) {}
   }
 
+  // Thread/message timestamp: HH:mm for today, "MMM d" for older. Guards null
+  // and malformed values — a missing timestamp never breaks the row.
+  static String stamp(dynamic raw) {
+    if (raw == null) return '';
+    try {
+      final dt = DateTime.parse('$raw').toLocal();
+      final now = DateTime.now();
+      final sameDay = dt.year == now.year && dt.month == now.month && dt.day == now.day;
+      if (sameDay) {
+        final hh = dt.hour.toString().padLeft(2, '0');
+        final mm = dt.minute.toString().padLeft(2, '0');
+        return '$hh:$mm';
+      }
+      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      return '${months[dt.month - 1]} ${dt.day}';
+    } catch (_) { return ''; }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (openId != null) {
@@ -94,7 +112,7 @@ class _IState extends ConsumerState<InboxScreen> {
           Expanded(child: messages.isEmpty
               ? const Center(child: Text('Say hello to start the conversation.', style: TextStyle(color: Colors.grey)))
               : ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
-                  for (final m in messages) _Bubble(mine: myId != null && m['sender_id'] == myId, body: '${m['body'] ?? ''}'),
+                  for (final m in messages) _Bubble(mine: myId != null && m['sender_id'] == myId, body: '${m['body'] ?? ''}', time: stamp(m['created_at'] ?? m['sent_at'])),
                 ])),
           SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 12), child: Row(children: [
             Expanded(child: Container(padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -148,6 +166,10 @@ class _IState extends ConsumerState<InboxScreen> {
                   child: const Icon(Icons.person, color: ShortlefyColors.maroon)),
                 title: Text(t['last_body'] ?? 'New conversation', maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600, color: ShortlefyColors.navy)),
+                subtitle: stamp(t['last_at'] ?? t['updated_at'] ?? t['created_at']).isEmpty
+                    ? null
+                    : Text(stamp(t['last_at'] ?? t['updated_at'] ?? t['created_at']),
+                        style: const TextStyle(fontSize: 12, color: Colors.grey)),
                 trailing: const Icon(Icons.chevron_right, color: Colors.grey),
                 onTap: () => _open(t['id']),
               )),
@@ -157,10 +179,12 @@ class _IState extends ConsumerState<InboxScreen> {
 }
 
 /// Chat bubble: mine right/navy, theirs left/white (reference rhythm).
+/// Sent-time sits under the text so read state is visible at a glance.
 class _Bubble extends StatelessWidget {
   final bool mine;
   final String body;
-  const _Bubble({required this.mine, required this.body});
+  final String time;
+  const _Bubble({required this.mine, required this.body, this.time = ''});
 
   @override
   Widget build(BuildContext context) {
@@ -177,7 +201,12 @@ class _Bubble extends StatelessWidget {
             bottomLeft: Radius.circular(mine ? 18 : 4), bottomRight: Radius.circular(mine ? 4 : 18),
           ),
         ),
-        child: Text(body, style: TextStyle(fontSize: 14, color: mine ? Colors.white : ShortlefyColors.navy)),
+        child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(body, style: TextStyle(fontSize: 14, color: mine ? Colors.white : ShortlefyColors.navy)),
+          if (time.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 3), child: Text(time,
+                style: TextStyle(fontSize: 10, color: mine ? Colors.white70 : Colors.grey))),
+        ]),
       ),
     );
   }

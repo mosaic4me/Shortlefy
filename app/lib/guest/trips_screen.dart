@@ -110,19 +110,42 @@ class _TState extends ConsumerState<TripsScreen> {
       _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
-  Future<void> _review(String bookingId) async {
+  Future<void> _review(Map<String, dynamic> t) async {
     if (!mounted) return;
     final comment = TextEditingController();
-    final res = await showDialog<Map<String, dynamic>?>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Leave a review (verified stay)'),
-      content: TextField(controller: comment, decoration: const InputDecoration(hintText: 'How was the stay? (1-5 each, default 5)')),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx, {'comment': comment.text}), child: const Text('Submit'))],
+    final scores = {'cleanliness': 5, 'accuracy': 5, 'communication': 5, 'location': 5, 'value': 5};
+    const labels = {'cleanliness': 'Cleanliness', 'accuracy': 'Accuracy', 'communication': 'Communication', 'location': 'Location', 'value': 'Value'};
+    final res = await showDialog<Map<String, dynamic>?>(context: context, builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) => AlertDialog(
+        title: const Text('Leave a review (verified stay)'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final k in scores.keys)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [
+              SizedBox(width: 110, child: Text(labels[k]!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+              for (var i = 1; i <= 5; i++)
+                GestureDetector(
+                  onTap: () => setDlg(() => scores[k] = i),
+                  child: Icon(i <= scores[k]! ? Icons.star : Icons.star_border,
+                      size: 24, color: i <= scores[k]! ? ShortlefyColors.maroon : Colors.grey),
+                ),
+            ])),
+          const SizedBox(height: 8),
+          TextField(controller: comment, maxLines: 3, decoration: const InputDecoration(hintText: 'How was the stay?')),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, {'comment': comment.text}), child: const Text('Submit'))],
+      ),
     ));
     if (res == null) return;
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
-      await api.post('/reviews', {'booking_id': bookingId, 'comment': res['comment']});
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Review submitted.')));
+      await api.post('/reviews', {
+        'booking_id': t['id'], 'property_id': t['property_id'],
+        'cleanliness': scores['cleanliness'], 'accuracy': scores['accuracy'],
+        'communication': scores['communication'], 'location_rating': scores['location'],
+        'value': scores['value'], 'comment': res['comment'],
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Review submitted — thank you.')));
+      _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
   List<dynamic> get filtered {
@@ -182,7 +205,7 @@ class _TState extends ConsumerState<TripsScreen> {
                 if (v == 'balance') _payBalance(m);
               },
               onArrive: t['status'] == 'confirmed' ? () => _arrive(t['id']) : null,
-              onReview: (t['status'] == 'checked_in' || t['status'] == 'completed') ? () => _review(t['id']) : null,
+              onReview: (t['status'] == 'checked_in' || t['status'] == 'completed') ? () => _review(Map<String, dynamic>.from(t)) : null,
               onDispute: t['status'] == 'completed' ? () => _openDispute(Map<String, dynamic>.from(t)) : null,
             ),
           ],
