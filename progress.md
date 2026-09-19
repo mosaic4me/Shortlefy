@@ -177,6 +177,10 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 30 — calendar grid + real wizard (verified)
+- [x] Owner calendar: pure-Flutter month grid (no new deps) — booked days navy, manual blocks maroon, today ringed; month prev/next; tap-a-day dialog lists covering entries; legend + existing range list kept
+- [x] Properties wizard rebuilt as a real 7-step flow: labeled progress segments, Back/Continue paging, one card per step — Step 2 Structure (new `_saveStructure` PATCH), Step 5 Pricing (new `_savePricing` PATCH incl. booking/payment/cancel/hold), draft guard on steps 2–7, archive moved into Review step
+- [x] Tests: app 10/10, backend 112/112; `flutter analyze` clean
 ## Session 29 — screen-to-screen PRD recheck + production polish (verified)
 - [x] Discover: pull-to-refresh, live StatTrio (verified stays/cities/instant), 350ms search debounce, global concierge FAB in both map+list views
 - [x] Detail blank-screen hardening: 20s load timeout (spinner can never hang), null-safe gallery (bad media URL renders bone tile, never a build crash), empty tour URL short-circuits, pull-to-refresh, signed-in guard on Schedule/wishlist

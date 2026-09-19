@@ -31,6 +31,51 @@ class _CState extends ConsumerState<CalendarScreen> {
   bool get _all => propId == null || propId == 'ALL';
 
   String? loadError;
+  DateTime shownMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
+
+  static DateTime? _day(dynamic v) {
+    try {
+      final s = '$v';
+      if (s.length < 10) return null;
+      return DateTime.parse(s.substring(0, 10));
+    } catch (_) { return null; }
+  }
+
+  static String _key(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// Day marks for the grid: date-key → 'booking' | 'block'. Bookings use [)
+  /// checkout-free semantics; manual blocks are end-inclusive. Booking wins on
+  /// overlap (money first).
+  Map<String, String> _dayMarks() {
+    final m = <String, String>{};
+    for (final b in blocked) {
+      final s = _day(b['s']);
+      final e = _day(b['e']);
+      if (s == null || e == null) continue;
+      final isBooking = '${b['kind'] ?? ''}'.startsWith('booking');
+      var d = s;
+      while (!d.isAfter(isBooking ? e.subtract(const Duration(days: 1)) : e)) {
+        final k = _key(d);
+        if (m[k] != 'booking') m[k] = isBooking ? 'booking' : 'block';
+        d = d.add(const Duration(days: 1));
+        if (d.difference(s).inDays > 370) break;
+      }
+    }
+    return m;
+  }
+
+  List<dynamic> _entriesOn(DateTime day) {
+    final k = _key(day);
+    return blocked.where((b) {
+      final s = _day(b['s']);
+      final e = _day(b['e']);
+      if (s == null || e == null) return false;
+      final isBooking = '${b['kind'] ?? ''}'.startsWith('booking');
+      final last = isBooking ? e.subtract(const Duration(days: 1)) : e;
+      return !day.isBefore(s) && !day.isAfter(last) && _key(day) == k;
+    }).toList();
+  }
 
   Future<void> _load() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
@@ -77,6 +122,37 @@ class _CState extends ConsumerState<CalendarScreen> {
         ),
         Row(children: [Expanded(child: TextField(controller: fromCtl, decoration: const InputDecoration(labelText: 'From'))), Expanded(child: TextField(controller: toCtl, decoration: const InputDecoration(labelText: 'To')))]),
         Row(children: [ShortlefyButton(label: 'Load', onPressed: _load, primary: false), const SizedBox(width: 8), ShortlefyButton(label: 'Block dates', onPressed: _all ? null : _block)]),
+        const SizedBox(height: 10),
+        _MonthGrid(
+          month: shownMonth,
+          marks: _dayMarks(),
+          onPrev: () => setState(() => shownMonth = DateTime(shownMonth.year, shownMonth.month - 1, 1)),
+          onNext: () => setState(() => shownMonth = DateTime(shownMonth.year, shownMonth.month + 1, 1)),
+          onDay: (day) {
+            final entries = _entriesOn(day);
+            showDialog(context: context, builder: (ctx) => AlertDialog(
+              title: Text(_key(day)),
+              content: entries.isEmpty
+                  ? const Text('Available — no bookings or blocks cover this day.')
+                  : Column(mainAxisSize: MainAxisSize.min, children: [
+                      for (final e in entries)
+                        ListTile(dense: true,
+                          leading: Icon(Icons.circle, size: 12,
+                            color: '${e['kind'] ?? ''}'.startsWith('booking') ? ShortlefyColors.navy : ShortlefyColors.maroon),
+                          title: Text('${e['title'] ?? e['kind'] ?? ''}'),
+                          subtitle: Text('${e['s']} → ${e['e']}')),
+                    ]),
+              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+            ));
+          },
+        ),
+        const SizedBox(height: 6),
+        Row(children: const [
+          Icon(Icons.circle, size: 10, color: ShortlefyColors.navy),
+          Text(' booked  ', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          Icon(Icons.circle, size: 10, color: ShortlefyColors.maroon),
+          Text(' blocked', style: TextStyle(fontSize: 12, color: Colors.grey)),
+        ]),
         if (!_all && propId != null)
           SelectableText('iCal feed: ${(ref.read(apiProvider)).baseUrl}/properties/$propId/calendar.ics',
             style: const TextStyle(fontSize: 12, color: Colors.grey)),
@@ -104,5 +180,79 @@ class _CState extends ConsumerState<CalendarScreen> {
               _load();
             }) : null)),
       ]));
+  }
+}
+
+/// Visual month grid (pure Flutter, no extra deps): booked days navy,
+/// manually blocked days maroon, today ringed. Tap a day for its entries.
+class _MonthGrid extends StatelessWidget {
+  final DateTime month;
+  final Map<String, String> marks;
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
+  final ValueChanged<DateTime> onDay;
+  const _MonthGrid({required this.month, required this.marks, required this.onPrev, required this.onNext, required this.onDay});
+
+  static const _months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+  static bool _isToday(DateTime d) {
+    final t = DateTime.now();
+    return d.year == t.year && d.month == t.month && d.day == t.day;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final first = DateTime(month.year, month.month, 1);
+    final lead = (first.weekday - 1) % 7;
+    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+      child: Column(children: [
+        Row(children: [
+          IconButton(icon: const Icon(Icons.chevron_left, color: ShortlefyColors.navy), onPressed: onPrev),
+          Expanded(child: Text('${_months[month.month - 1]} ${month.year}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ShortlefyColors.navy))),
+          IconButton(icon: const Icon(Icons.chevron_right, color: ShortlefyColors.navy), onPressed: onNext),
+        ]),
+        const SizedBox(height: 4),
+        Row(children: [
+          for (final w in ['Mo','Tu','We','Th','Fr','Sa','Su'])
+            Expanded(child: Text(w, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w600))),
+        ]),
+        const SizedBox(height: 4),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7),
+          itemCount: lead + daysInMonth,
+          itemBuilder: (_, i) {
+            if (i < lead) return const SizedBox.shrink();
+            final day = DateTime(month.year, month.month, i - lead + 1);
+            final mark = marks[_CState._key(day)];
+            final booked = mark == 'booking';
+            final blockedDay = mark == 'block';
+            return GestureDetector(
+              onTap: () => onDay(day),
+              child: Container(
+                margin: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: booked ? ShortlefyColors.navy : blockedDay ? ShortlefyColors.maroon : Colors.transparent,
+                  border: _isToday(day) && !booked && !blockedDay
+                      ? Border.all(color: ShortlefyColors.maroon, width: 1.5)
+                      : null,
+                ),
+                alignment: Alignment.center,
+                child: Text('${day.day}',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
+                        color: (booked || blockedDay) ? Colors.white : ShortlefyColors.navy)),
+              ),
+            );
+          },
+        ),
+      ]),
+    );
   }
 }

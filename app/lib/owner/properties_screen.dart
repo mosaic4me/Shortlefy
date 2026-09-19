@@ -53,13 +53,45 @@ class _PState extends ConsumerState<PropertiesScreen> {
   String bookingMode = 'instant';
   String paymentMode = 'full';
   String cancelPolicy = 'moderate';
-  Future<void> _saveSettings() async {
+
+  bool get _hasDraft => propCtl.text.isNotEmpty;
+
+  void _needDraft() {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Create the draft in Step 1 first — or tap a property above to edit it.')));
+  }
+
+  // Step 2 — Structure: rooms and capacity PATCH the draft (§8.3 per-step PATCH).
+  Future<void> _saveStructure() async {
+    if (!_hasDraft) { _needDraft(); return; }
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-    final r = await api.patch('/properties/${propCtl.text}', {
-      'booking_mode': bookingMode, 'payment_mode': paymentMode,
-      'cancellation_policy': cancelPolicy, 'reservation_hold_minutes': int.tryParse(holdCtl.text) ?? 120,
-    });
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved: ${r['status']}')));
+    try {
+      await api.patch('/properties/${propCtl.text}', {
+        'max_guests': int.tryParse(fGuests.text) ?? 1,
+        'bedroom_count': int.tryParse(fBeds.text) ?? 0,
+        'bathroom_count': int.tryParse(fBaths.text) ?? 0,
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Structure saved.')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
+  // Step 5 — Pricing: nightly/weekend/cleaning/min-max/advance + booking,
+  // payment and cancellation modes in one save (§8.3).
+  Future<void> _savePricing() async {
+    if (!_hasDraft) { _needDraft(); return; }
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      await api.patch('/properties/${propCtl.text}', {
+        'base_nightly_rate_kobo': ((double.tryParse(fRate.text) ?? 0) * 100).toInt(),
+        if (fWeekend.text.isNotEmpty) 'weekend_nightly_rate_kobo': (double.parse(fWeekend.text) * 100).toInt(),
+        'cleaning_fee_kobo': ((double.tryParse(fCleaning.text) ?? 0) * 100).toInt(),
+        'min_nights': int.tryParse(fMin.text) ?? 1,
+        if (fMax.text.isNotEmpty) 'max_nights': int.parse(fMax.text),
+        'advance_notice_hours': int.tryParse(fAdvance.text) ?? 0,
+        'booking_mode': bookingMode, 'payment_mode': paymentMode,
+        'cancellation_policy': cancelPolicy, 'reservation_hold_minutes': int.tryParse(holdCtl.text) ?? 120,
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pricing saved.')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
   Future<List<dynamic>> _locations() async {
     if (locations.isNotEmpty) return locations;
@@ -196,6 +228,131 @@ class _PState extends ConsumerState<PropertiesScreen> {
     await api.post('/properties', {'title': titleCtl.text.isEmpty ? 'Untitled stay' : titleCtl.text, 'location_id': '00000000-0000-0000-0000-000000000000', 'max_guests': 4, 'base_nightly_rate_kobo': 2500000, 'geo_lat': 6.45, 'geo_lng': 3.39});
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Draft created — continue the 7 steps.')));
   }
+
+  static const _wizardLabels = ['Basics', 'Structure', 'Amenities', 'Media', 'Pricing', 'Agreement', 'Review'];
+
+  Widget _wizardCard(Widget child) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+    child: child,
+  );
+
+  Widget _wizardStep() {
+    switch (step) {
+      case 0:
+        return _wizardCard(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Type, title, description, address + map pin, neighborhood.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+          const SizedBox(height: 8),
+          FutureBuilder(future: _locations(), builder: (ctx, snap) => DropdownButton<String>(value: locId, hint: const Text('Neighborhood'),
+            items: [for (final l in locations) DropdownMenuItem(value: l['id'] as String, child: Text('${l['neighborhood']}, ${l['city']}'))],
+            onChanged: (v) => setState(() => locId = v))),
+          DropdownButton<String>(value: fType, hint: const Text('Property type'),
+            items: const [DropdownMenuItem(value: 'apartment', child: Text('Apartment')), DropdownMenuItem(value: 'house', child: Text('House')), DropdownMenuItem(value: 'studio', child: Text('Studio')), DropdownMenuItem(value: 'duplex', child: Text('Duplex')), DropdownMenuItem(value: 'penthouse', child: Text('Penthouse')), DropdownMenuItem(value: 'villa', child: Text('Villa')), DropdownMenuItem(value: 'hotel_room', child: Text('Hotel room')), DropdownMenuItem(value: 'guest_house', child: Text('Guest house'))],
+            onChanged: (v) => setState(() => fType = v ?? 'apartment')),
+          TextField(controller: fTitle, decoration: const InputDecoration(labelText: 'Title')),
+          TextField(controller: fDesc, decoration: const InputDecoration(labelText: 'Description')),
+          TextField(controller: fAddr, decoration: const InputDecoration(labelText: 'Full address (hidden pre-booking)')),
+          Row(children: [Expanded(child: TextField(controller: fLat, decoration: const InputDecoration(labelText: 'Lat'))), Expanded(child: TextField(controller: fLng, decoration: const InputDecoration(labelText: 'Lng')))]),
+          const SizedBox(height: 8),
+          ShortlefyButton(label: 'Create draft', onPressed: _createFull),
+        ]));
+      case 1:
+        return _wizardCard(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Bedrooms, bathrooms, beds per room, max guests.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+          const SizedBox(height: 8),
+          if (!_hasDraft) const Text('Create the draft in Step 1 first — or tap a property above.', style: TextStyle(color: ShortlefyColors.maroon)),
+          Row(children: [Expanded(child: TextField(controller: fGuests, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max guests'))), Expanded(child: TextField(controller: fBeds, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bedrooms'))), Expanded(child: TextField(controller: fBaths, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bathrooms')))]),
+          const SizedBox(height: 8),
+          ShortlefyButton(label: 'Save structure', onPressed: _saveStructure, primary: false),
+        ]));
+      case 2:
+        return _wizardCard(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Full taxonomy multi-select.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+          if (!_hasDraft) const Text('Create the draft in Step 1 first — or tap a property above.', style: TextStyle(color: ShortlefyColors.maroon)),
+          FutureBuilder(future: _loadTaxonomy(), builder: (ctx, snap) => Column(children: [
+            for (final a in taxonomy)
+              CheckboxListTile(value: pickedAmenities.contains(a['id']),
+                onChanged: (v) => setState(() { if (v == true) { pickedAmenities.add(a['id']); } else { pickedAmenities.remove(a['id']); } }),
+                title: Text('${a['label']} (${a['category']})')),
+            ShortlefyButton(label: 'Save amenities', onPressed: () async {
+              if (!_hasDraft) { _needDraft(); return; }
+              final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+              await api.post('/properties/${propCtl.text}/amenities', {'amenity_ids': pickedAmenities.toList()});
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Amenities saved.')));
+            }, primary: false),
+          ])),
+        ]));
+      case 3:
+        return _wizardCard(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Min 8 photos, reorder, cover, optional ≤60s reel (server-compressed). Currently ${mediaList.length} uploaded.', style: const TextStyle(fontSize: 13, color: Colors.grey)),
+          if (!_hasDraft) const Text('Create the draft in Step 1 first — or tap a property above.', style: TextStyle(color: ShortlefyColors.maroon)),
+          Row(children: [Expanded(child: TextField(controller: fDur, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'Video seconds (blank for photo)'))),
+            IconButton(icon: const Icon(Icons.upload), onPressed: _uploadMedia),
+            IconButton(icon: const Icon(Icons.refresh), onPressed: _loadMedia)]),
+          for (final m in mediaList) ListTile(
+            leading: (m['media_type'] == 'photo' && (m['url'] ?? '').toString().isNotEmpty)
+                ? ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(m['url'], width: 48, height: 48, fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(width: 48, height: 48, color: ShortlefyColors.bone)))
+                : const Icon(Icons.movie),
+            title: Text('${m['media_type']} #${m['display_order']}${m['is_cover'] == true ? ' · COVER' : ''}'),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(icon: const Icon(Icons.arrow_upward), onPressed: () => _moveMedia(m['id'], -1)),
+              IconButton(icon: const Icon(Icons.arrow_downward), onPressed: () => _moveMedia(m['id'], 1)),
+              IconButton(icon: const Icon(Icons.star, color: ShortlefyColors.maroon), onPressed: () => _saveMediaOrder(coverId: m['id'])),
+            ]),
+          ),
+        ]));
+      case 4:
+        return _wizardCard(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Nightly, weekend override, cleaning fee, min/max nights, full vs deposit, instant vs request.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+          const SizedBox(height: 8),
+          if (!_hasDraft) const Text('Create the draft in Step 1 first — or tap a property above.', style: TextStyle(color: ShortlefyColors.maroon)),
+          Row(children: [Expanded(child: TextField(controller: fRate, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '₦/night'))), Expanded(child: TextField(controller: fWeekend, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weekend ₦/night (opt)'))), Expanded(child: TextField(controller: fCleaning, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cleaning ₦')))]),
+          Row(children: [Expanded(child: TextField(controller: fMin, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min nights'))), Expanded(child: TextField(controller: fMax, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max nights (opt)'))), Expanded(child: TextField(controller: fAdvance, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Advance hrs')))]),
+          Wrap(spacing: 8, children: [
+            DropdownButton<String>(value: bookingMode, items: const [DropdownMenuItem(value: 'instant', child: Text('Instant')), DropdownMenuItem(value: 'request', child: Text('Request'))], onChanged: (v) => setState(() => bookingMode = v!)),
+            DropdownButton<String>(value: paymentMode, items: const [DropdownMenuItem(value: 'full', child: Text('Full')), DropdownMenuItem(value: 'deposit', child: Text('Deposit'))], onChanged: (v) => setState(() => paymentMode = v!)),
+            DropdownButton<String>(value: cancelPolicy, items: const [DropdownMenuItem(value: 'flexible', child: Text('Flexible')), DropdownMenuItem(value: 'moderate', child: Text('Moderate')), DropdownMenuItem(value: 'firm', child: Text('Firm'))], onChanged: (v) => setState(() => cancelPolicy = v!)),
+          ]),
+          TextField(controller: holdCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hold window minutes (30–1440)')),
+          const SizedBox(height: 8),
+          ShortlefyButton(label: 'Save pricing', onPressed: _savePricing, primary: false),
+        ]));
+      case 5:
+        return _wizardCard(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Check-in/out, house rules, utilities, damage deposit, custom clauses.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+          const SizedBox(height: 8),
+          if (!_hasDraft) const Text('Create the draft in Step 1 first — or tap a property above.', style: TextStyle(color: ShortlefyColors.maroon)),
+          Row(children: [Expanded(child: TextField(controller: fIn, decoration: const InputDecoration(labelText: 'Check-in HH:MM'))), Expanded(child: TextField(controller: fOut, decoration: const InputDecoration(labelText: 'Check-out HH:MM')))]),
+          TextField(controller: fRules, decoration: const InputDecoration(labelText: 'House rules (comma-separated)')),
+          TextField(controller: fUtility, decoration: const InputDecoration(labelText: 'Utility terms')),
+          TextField(controller: fDamage, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Damage deposit ₦')),
+          TextField(controller: fClauses, decoration: const InputDecoration(labelText: 'Custom clauses')),
+          const SizedBox(height: 8),
+          ShortlefyButton(label: 'Save agreement', onPressed: () { if (!_hasDraft) { _needDraft(); return; } _saveAgreement(); }, primary: false),
+        ]));
+      default:
+        return _wizardCard(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Guest-exact preview, then submit for verification (server enforces ≥8 photos + agreement).', style: TextStyle(fontSize: 13, color: Colors.grey)),
+          const SizedBox(height: 8),
+          ShortlefyButton(label: 'Upload ownership proof', onPressed: () { if (!_hasDraft) { _needDraft(); return; } _uploadProof(); }, primary: false),
+          ShortlefyButton(label: 'Preview as guest', onPressed: () {
+            if (!_hasDraft) { _needDraft(); return; }
+            Navigator.push(context, MaterialPageRoute(builder: (_) => PropertyDetailScreen(id: propCtl.text)));
+          }, primary: false),
+          ShortlefyButton(label: 'Submit for verification', onPressed: () { if (!_hasDraft) { _needDraft(); return; } _submit(); }),
+          const SizedBox(height: 8),
+          ShortlefyButton(label: 'Archive listing', onPressed: () async {
+            if (!_hasDraft) { _needDraft(); return; }
+            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+            await api.post('/properties/${propCtl.text}/archive', {});
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Archived (history kept).')));
+          }, primary: false, destructive: true),
+        ]));
+    }
+  }
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -226,95 +383,33 @@ class _PState extends ConsumerState<PropertiesScreen> {
               PopupMenuItem(value: 'delete', child: Text('Delete draft')),
             ])),
         const Divider(),
-        // Fixed height: Stepper needs bounded height inside the ListView.
-        SizedBox(height: 640, child: Stepper(currentStep: step, onStepTapped: (v) => setState(() => step = v), physics: const NeverScrollableScrollPhysics(), steps: const [
-          Step(title: Text('Basics'), content: Text('Type, title, description, address + map pin, neighborhood.')),
-          Step(title: Text('Structure'), content: Text('Bedrooms, bathrooms, beds per room, max guests.')),
-          Step(title: Text('Amenities'), content: Text('Full §7.6 taxonomy multi-select.')),
-          Step(title: Text('Media'), content: Text('Min 8 photos, reorder, cover, optional ≤60s reel (server-compressed).')),
-          Step(title: Text('Pricing'), content: Text('Nightly, weekend override, cleaning fee, min/max nights, full vs deposit, instant vs request.')),
-          Step(title: Text('Agreement'), content: Text('Check-in/out, house rules, utilities, damage deposit, cancellation template, custom clauses.')),
-          Step(title: Text('Review'), content: Text('Guest-exact preview, then submit for verification.')),
-        ])),
-        const Divider(),
-        const SectionHeader(title: 'Listing settings'),
-        TextField(controller: propCtl, decoration: const InputDecoration(labelText: 'Property ID')),
-        Wrap(spacing: 8, children: [
-          DropdownButton<String>(value: bookingMode, items: const [DropdownMenuItem(value: 'instant', child: Text('Instant')), DropdownMenuItem(value: 'request', child: Text('Request'))], onChanged: (v) => setState(() => bookingMode = v!)),
-          DropdownButton<String>(value: paymentMode, items: const [DropdownMenuItem(value: 'full', child: Text('Full')), DropdownMenuItem(value: 'deposit', child: Text('Deposit'))], onChanged: (v) => setState(() => paymentMode = v!)),
-          DropdownButton<String>(value: cancelPolicy, items: const [DropdownMenuItem(value: 'flexible', child: Text('Flexible')), DropdownMenuItem(value: 'moderate', child: Text('Moderate')), DropdownMenuItem(value: 'firm', child: Text('Firm'))], onChanged: (v) => setState(() => cancelPolicy = v!)),
-        ]),
-        TextField(controller: holdCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hold window minutes (30–1440)')),
-        ShortlefyButton(label: 'Save settings', onPressed: _saveSettings),
+        // Real 7-step wizard (§8.3): one card per step, Back/Continue paging,
+        // each step PATCHes the draft — no more flat mixed form.
+        SectionHeader(title: 'Listing wizard — Step ${step + 1} of 7'),
         const SizedBox(height: 8),
-        ShortlefyButton(label: 'Archive listing', onPressed: () async {
-          final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-          await api.post('/properties/${propCtl.text}/archive', {});
-          if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Archived (history kept).')));
-        }, primary: false, destructive: true),
+        Row(children: [
+          for (var k = 0; k < 7; k++) ...[
+            Expanded(child: Column(children: [
+              Container(height: 6,
+                decoration: BoxDecoration(color: k <= step ? ShortlefyColors.maroon : ShortlefyColors.line, borderRadius: BorderRadius.circular(3))),
+              const SizedBox(height: 3),
+              Text(_wizardLabels[k], maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: k <= step ? ShortlefyColors.maroon : Colors.grey)),
+            ])),
+            if (k < 6) const SizedBox(width: 4),
+          ],
+        ]),
+        const SizedBox(height: 10),
+        _wizardStep(),
+        const SizedBox(height: 8),
+        Row(children: [
+          if (step > 0) Expanded(child: ShortlefyButton(label: 'Back', primary: false, onPressed: () => setState(() => step--))),
+          if (step > 0) const SizedBox(width: 8),
+          if (step < 6) Expanded(child: ShortlefyButton(label: 'Continue', onPressed: () => setState(() => step++))),
+        ]),
         const Divider(),
-        const SectionHeader(title: 'Step 1 — Basics'),
-        FutureBuilder(future: _locations(), builder: (ctx, snap) => DropdownButton<String>(value: locId, hint: const Text('Neighborhood'),
-          items: [for (final l in locations) DropdownMenuItem(value: l['id'] as String, child: Text('${l['neighborhood']}, ${l['city']}'))],
-          onChanged: (v) => setState(() => locId = v))),
-        TextField(controller: fTitle, decoration: const InputDecoration(labelText: 'Title')),
-        DropdownButton<String>(value: fType, hint: const Text('Property type'),
-          items: const [DropdownMenuItem(value: 'apartment', child: Text('Apartment')), DropdownMenuItem(value: 'house', child: Text('House')), DropdownMenuItem(value: 'studio', child: Text('Studio')), DropdownMenuItem(value: 'duplex', child: Text('Duplex')), DropdownMenuItem(value: 'penthouse', child: Text('Penthouse')), DropdownMenuItem(value: 'villa', child: Text('Villa')), DropdownMenuItem(value: 'hotel_room', child: Text('Hotel room')), DropdownMenuItem(value: 'guest_house', child: Text('Guest house'))],
-          onChanged: (v) => setState(() => fType = v ?? 'apartment')),
-        TextField(controller: fDesc, decoration: const InputDecoration(labelText: 'Description')),
-        TextField(controller: fAddr, decoration: const InputDecoration(labelText: 'Full address (hidden pre-booking)')),
-        Row(children: [Expanded(child: TextField(controller: fLat, decoration: const InputDecoration(labelText: 'Lat'))), Expanded(child: TextField(controller: fLng, decoration: const InputDecoration(labelText: 'Lng')))]),
-        Row(children: [Expanded(child: TextField(controller: fGuests, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max guests'))), Expanded(child: TextField(controller: fRate, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '₦/night')))]),
-        Row(children: [Expanded(child: TextField(controller: fBeds, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bedrooms'))), Expanded(child: TextField(controller: fBaths, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bathrooms')))]),
-        Row(children: [Expanded(child: TextField(controller: fWeekend, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weekend ₦/night (opt)'))), Expanded(child: TextField(controller: fCleaning, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cleaning ₦')))]),
-        Row(children: [Expanded(child: TextField(controller: fMin, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min nights'))), Expanded(child: TextField(controller: fMax, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max nights (opt)'))), Expanded(child: TextField(controller: fAdvance, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Advance hrs')))]),
-        ShortlefyButton(label: 'Create draft', onPressed: _createFull),
-        const Divider(),
-        const SectionHeader(title: 'Step 3 — Amenities'),
-        FutureBuilder(future: _loadTaxonomy(), builder: (ctx, snap) => Column(children: [
-          for (final a in taxonomy)
-            CheckboxListTile(value: pickedAmenities.contains(a['id']),
-              onChanged: (v) => setState(() { if (v == true) { pickedAmenities.add(a['id']); } else { pickedAmenities.remove(a['id']); } }),
-              title: Text('${a['label']} (${a['category']})')),
-          ShortlefyButton(label: 'Save amenities', onPressed: () async {
-            final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-            await api.post('/properties/${propCtl.text}/amenities', {'amenity_ids': pickedAmenities.toList()});
-            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Amenities saved.')));
-          }, primary: false),
-        ])),
-        const Divider(),
-        const SectionHeader(title: 'Step 6 — Agreement'),
-        Row(children: [Expanded(child: TextField(controller: fIn, decoration: const InputDecoration(labelText: 'Check-in HH:MM'))), Expanded(child: TextField(controller: fOut, decoration: const InputDecoration(labelText: 'Check-out HH:MM')))]),
-        TextField(controller: fRules, decoration: const InputDecoration(labelText: 'House rules (comma-separated)')),
-        TextField(controller: fUtility, decoration: const InputDecoration(labelText: 'Utility terms')),
-        Row(children: [Expanded(child: TextField(controller: fDamage, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Damage deposit ₦')))]),
-        TextField(controller: fClauses, decoration: const InputDecoration(labelText: 'Custom clauses')),
-        ShortlefyButton(label: 'Save agreement', onPressed: _saveAgreement, primary: false),
-        const Divider(),
-        const SectionHeader(title: 'Step 4 — Media'),
-        Row(children: [Expanded(child: TextField(controller: fDur, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'Video seconds (blank for photo)'))),
-          IconButton(icon: const Icon(Icons.upload), onPressed: _uploadMedia),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadMedia)]),
-        for (final m in mediaList) ListTile(
-          leading: (m['media_type'] == 'photo' && (m['url'] ?? '').isNotEmpty)
-              ? ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(m['url'], width: 48, height: 48, fit: BoxFit.cover))
-              : const Icon(Icons.movie),
-          title: Text('${m['media_type']} #${m['display_order']}${m['is_cover'] == true ? ' · COVER' : ''}'),
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            IconButton(icon: const Icon(Icons.arrow_upward), onPressed: () => _moveMedia(m['id'], -1)),
-            IconButton(icon: const Icon(Icons.arrow_downward), onPressed: () => _moveMedia(m['id'], 1)),
-            IconButton(icon: const Icon(Icons.star, color: ShortlefyColors.maroon), onPressed: () => _saveMediaOrder(coverId: m['id'])),
-          ]),
-        ),
-        const Divider(),
-        const SectionHeader(title: 'Step 7 — Submit'),
-        ShortlefyButton(label: 'Upload ownership proof (title/tenancy/mgmt doc photo)', onPressed: _uploadProof, primary: false),
-        ShortlefyButton(label: 'Preview as guest', onPressed: () {
-          if (propCtl.text.isEmpty) return;
-          Navigator.push(context, MaterialPageRoute(builder: (_) => PropertyDetailScreen(id: propCtl.text)));
-        }, primary: false),
-        ShortlefyButton(label: 'Submit', onPressed: _submit),
+        const SectionHeader(title: 'Selected property'),
+        TextField(controller: propCtl, decoration: const InputDecoration(labelText: 'Property ID (tap a property above to fill)')),
         const Divider(),
         const SectionHeader(title: 'Team access'),
         Row(children: [Expanded(child: TextField(controller: teamPhone, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'Co-manager phone'))),
