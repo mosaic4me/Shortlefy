@@ -177,6 +177,10 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 34 — migrate idempotency + checkout rebuild (verified)
+- [x] `scripts/migrate.js` is now idempotent (`schema_migrations` table, skips applied) — `db:migrate` re-runnable on live PG; backfilled 001–011
+- [x] Checkout rebuilt: photo header w/ title overlay, stay summary card (dates/guests/cancellation), KYC-gate notice for unverified users, itemized price rows (server quote, tabular figures, deposit split), num-safe money, canvas + scrollable layout
+- [x] Tests: backend 119/119, app 10/10; analyze clean
 ## Session 33 — implementation-gap sweep (verified)
 - [x] Backend: phone-OTP password reset (`password-reset/request` + `/confirm`, purpose-isolated challenges, migration 011 applied live); `PATCH /account/profile` (name edit); `POST /account/avatar` (multipart ≤5MB image-only → `profile_photo_url`); bank default/remove endpoints with verified/last/default guards
 - [x] Auth: forgot-password flow (reset code to phone → code + new password confirm)
