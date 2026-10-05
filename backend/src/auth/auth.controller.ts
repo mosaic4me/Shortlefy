@@ -50,7 +50,7 @@ export class AuthController {
     const phone = normPhone(body.phone_number);
     const code = randomOtp();
     const ttl = parseInt(process.env.OTP_TTL_SECONDS ?? '300', 10);
-    await this.db.query(`INSERT INTO otp_challenges (phone_number, code_hash, expires_at) VALUES ($1,$2, now() + ($3 || ' seconds')::interval)`, [
+    await this.db.query(`INSERT INTO otp_challenges (phone_number, code_hash, purpose, expires_at) VALUES ($1,$2,'login', now() + ($3 || ' seconds')::interval)`, [
       phone, hashOtp(code), String(ttl),
     ]);
     const r = await this.sms.sendOtp(phone, code);
@@ -61,7 +61,7 @@ export class AuthController {
   async verifyOtp(@Body() dto: VerifyOtpDto) {
     const phone = normPhone(dto.phone_number);
     const { rows } = await this.db.query(
-      `SELECT * FROM otp_challenges WHERE phone_number=$1 AND consumed_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`,
+      `SELECT * FROM otp_challenges WHERE phone_number=$1 AND purpose='login' AND consumed_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`,
       [phone],
     );
     const ch = rows[0];
@@ -79,8 +79,7 @@ export class AuthController {
   }
 
   @Post('login')
-  async login(@Body() dto: LoginDto) {
-    const user = (
+  async login(@Body() dto: LoginDto) {    const user = (
       await this.db.query(`SELECT * FROM users WHERE phone_number = COALESCE($1, phone_number) AND ($1 IS NOT NULL OR email=$2) LIMIT 1`, [
         dto.phone_number ? normPhone(dto.phone_number) : null, dto.email ?? null,
       ])
@@ -92,6 +91,42 @@ export class AuthController {
     } else if (dto.password) throw new UnauthorizedException('use_otp');
     const token = await this.jwt.signAsync({ sub: user.id });
     return { access_token: token, user: { id: user.id, phone_number: user.phone_number, full_name: user.full_name } };
+  }
+
+  // Password reset over the same phone-OTP channel (no email dependency in v1).
+  // Separate `purpose` so reset codes never cross-talk with login challenges.
+  @Post('password-reset/request')
+  async resetRequest(@Body() body: { phone_number: string }) {
+    const phone = normPhone(body.phone_number);
+    const user = (await this.db.query(`SELECT id FROM users WHERE phone_number=$1`, [phone])).rows[0];
+    if (!user) throw new UnauthorizedException('no_account');
+    const code = randomOtp();
+    const ttl = parseInt(process.env.OTP_TTL_SECONDS ?? '300', 10);
+    await this.db.query(`INSERT INTO otp_challenges (phone_number, code_hash, purpose, expires_at) VALUES ($1,$2,'reset', now() + ($3 || ' seconds')::interval)`, [
+      phone, hashOtp(code), String(ttl),
+    ]);
+    const r = await this.sms.sendOtp(phone, code);
+    return { sent: r.sent, stub: r.stub, ttl_seconds: ttl };
+  }
+
+  @Post('password-reset/confirm')
+  async resetConfirm(@Body() body: { phone_number: string; code: string; new_password: string }) {
+    const phone = normPhone(body.phone_number);
+    if (!body.new_password || body.new_password.length < 8) throw new BadRequestException('password_min_8');
+    const { rows } = await this.db.query(
+      `SELECT * FROM otp_challenges WHERE phone_number=$1 AND purpose='reset' AND consumed_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`,
+      [phone],
+    );
+    const ch = rows[0];
+    if (ch && ch.attempt_count >= 5) throw new UnauthorizedException('otp_locked');
+    if (!ch || ch.code_hash !== hashOtp(body.code)) {
+      if (ch) await this.db.query(`UPDATE otp_challenges SET attempt_count = attempt_count + 1 WHERE id=$1`, [ch.id]);
+      throw new UnauthorizedException('invalid_otp');
+    }
+    await this.db.query(`UPDATE otp_challenges SET consumed_at=now() WHERE id=$1`, [ch.id]);
+    const hash = await bcrypt.hash(body.new_password, 10);
+    await this.db.query(`UPDATE users SET password_hash=$2, updated_at=now() WHERE phone_number=$1`, [phone, hash]);
+    return { ok: true };
   }
 
   // Google social sign-in (§7.1). Requires GOOGLE_CLIENT_ID (live gate — without it,

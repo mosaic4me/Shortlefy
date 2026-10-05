@@ -15,6 +15,7 @@ class _OState extends ConsumerState<OnboardingScreen> {
   int step = 0;
   String status = '';
   bool busy = false;
+  bool isBusiness = false;
   String kycType = 'nin';
   final bankCode = TextEditingController();
   final bankName = TextEditingController();
@@ -42,7 +43,7 @@ class _OState extends ConsumerState<OnboardingScreen> {
 
   Future<void> _host() => _run(() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-    final r = await api.post('/owners/become-host', {'is_business': false});
+    final r = await api.post('/owners/become-host', {'is_business': isBusiness});
     setState(() { status = 'host: ${r['onboarding_status']}'; step = 1; });
   });
 
@@ -108,7 +109,20 @@ class _OState extends ConsumerState<OnboardingScreen> {
             ])),
         if (!_submitted && busy) const Center(child: CircularProgressIndicator(color: ShortlefyColors.maroon)),
         if (!_submitted && !busy && step == 0)
-          ShortlefyButton(label: 'Create host profile', onPressed: _host),
+          Container(padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Hosting as an individual or a registered business?', style: TextStyle(fontSize: 13, color: Colors.grey)),
+              RadioGroup<bool>(
+                groupValue: isBusiness,
+                onChanged: (v) => setState(() => isBusiness = v ?? false),
+                child: Row(children: [
+                  Expanded(child: RadioListTile<bool>(value: false, title: const Text('Individual', style: TextStyle(fontSize: 14)))),
+                  Expanded(child: RadioListTile<bool>(value: true, title: const Text('Business', style: TextStyle(fontSize: 14)))),
+                ]),
+              ),
+              ShortlefyButton(label: 'Create host profile', onPressed: _host),
+            ])),
         if (!_submitted && !busy && step == 1)
           Container(padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),

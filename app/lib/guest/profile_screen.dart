@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 import 'auth_screen.dart';
@@ -20,6 +22,7 @@ class _PState extends ConsumerState<ProfileScreen> {
   String language = 'en';
   String displayName = '';
   String contactLine = '';
+  String? photoUrl;
   List<dynamic> notifications = [];
   @override
   void initState() {
@@ -34,6 +37,8 @@ class _PState extends ConsumerState<ProfileScreen> {
           currency = me['display_currency'] ?? 'NGN';
           language = me['display_language'] ?? 'en';
           displayName = '${me['full_name'] ?? ''}';
+          final photo = '${me['profile_photo_url'] ?? ''}';
+          photoUrl = photo.isNotEmpty ? photo : null;
           final phone = '${me['phone_number'] ?? ''}';
           final email = '${me['email'] ?? ''}';
           contactLine = phone.isNotEmpty ? phone : email;
@@ -42,6 +47,42 @@ class _PState extends ConsumerState<ProfileScreen> {
       } catch (_) {}
     });
   }
+  Future<void> _pickAvatar() async {
+    try {
+      final f = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1024);
+      if (f == null) return;
+      final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+      final uri = Uri.parse('${api.baseUrl}/account/avatar');
+      final req = http.MultipartRequest('POST', uri)..headers['Authorization'] = 'Bearer ${ref.read(sessionProvider)}';
+      req.files.add(await http.MultipartFile.fromPath('file', f.path));
+      final res = await req.send();
+      if (!mounted) return;
+      if (res.statusCode < 300) {
+        final me = await api.get('/account/me');
+        if (!mounted) return;
+        setState(() => photoUrl = '${me['profile_photo_url'] ?? ''}');
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile photo updated.')));
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload failed (${res.statusCode}).')));
+      }
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
+  Future<void> _editName() async {
+    final ctl = TextEditingController(text: displayName);
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Display name'),
+      content: TextField(controller: ctl, decoration: const InputDecoration(hintText: 'Full name')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save'))],
+    ));
+    if (ok != true) return;
+    try {
+      final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+      final r = await api.patch('/account/profile', {'full_name': ctl.text.trim()});
+      if (mounted) setState(() => displayName = '${r['full_name'] ?? ctl.text}');
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
   Future<void> _verify() async {
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
@@ -58,19 +99,36 @@ class _PState extends ConsumerState<ProfileScreen> {
       appBar: AppBar(title: Text('Profile', style: ShortlefyType.headline(context, size: 20))),
       backgroundColor: ShortlefyColors.canvas,
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 110), children: [
-        // Identity header: avatar initial + name + contact line from /account/me.
+        // Identity header: photo (or initial) + name + contact from /account/me.
+        // Tap the avatar to upload, pencil to rename.
         Container(padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
           child: Row(children: [
-            Container(width: 64, height: 64,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.maroon),
-              alignment: Alignment.center,
-              child: Text(displayName.isNotEmpty ? displayName.substring(0, 1).toUpperCase() : 'S',
-                  style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800))),
+            GestureDetector(
+              onTap: _pickAvatar,
+              child: Stack(children: [
+                Container(width: 64, height: 64,
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.maroon),
+                  alignment: Alignment.center,
+                  clipBehavior: Clip.antiAlias,
+                  child: (photoUrl != null && photoUrl!.isNotEmpty)
+                      ? Image.network(photoUrl!, width: 64, height: 64, fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Text(displayName.isNotEmpty ? displayName.substring(0, 1).toUpperCase() : 'S',
+                              style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)))
+                      : Text(displayName.isNotEmpty ? displayName.substring(0, 1).toUpperCase() : 'S',
+                          style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800))),
+                Positioned(right: 0, bottom: 0, child: Container(width: 22, height: 22,
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: ShortlefyColors.navy),
+                  child: const Icon(Icons.camera_alt, size: 12, color: Colors.white))),
+              ]),
+            ),
             const SizedBox(width: 14),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(displayName.isNotEmpty ? displayName : 'Shortlefy guest',
-                  style: ShortlefyType.headline(context, size: 18)),
+              Row(children: [
+                Flexible(child: Text(displayName.isNotEmpty ? displayName : 'Shortlefy guest',
+                    style: ShortlefyType.headline(context, size: 18))),
+                IconButton(icon: const Icon(Icons.edit, size: 16, color: Colors.grey), onPressed: _editName),
+              ]),
               if (contactLine.isNotEmpty)
                 Text(contactLine, style: const TextStyle(fontSize: 13, color: Colors.grey)),
             ])),

@@ -177,6 +177,17 @@ Previous: session 18 — APK built/installed/launched, analyzer first-clean (det
 - [x] Extend restricted to live bookings; balance payable while checked-in; CSV/ICS content-type headers
 - [x] Owner mode requires server-approved profile (`can_switch` check, never self-granted)
 - [x] 3 session-17 tests pass
+## Session 33 — implementation-gap sweep (verified)
+- [x] Backend: phone-OTP password reset (`password-reset/request` + `/confirm`, purpose-isolated challenges, migration 011 applied live); `PATCH /account/profile` (name edit); `POST /account/avatar` (multipart ≤5MB image-only → `profile_photo_url`); bank default/remove endpoints with verified/last/default guards
+- [x] Auth: forgot-password flow (reset code to phone → code + new password confirm)
+- [x] Profile: tappable avatar (upload w/ camera badge, network photo or initial fallback) + pencil name edit; `/account/me` carries photo
+- [x] Detail: share button (copies stay summary, zero deps), wishlist heart on gallery + board-picker sheet (replaces silent first-board save)
+- [x] Discover: working See-All sheet (all live results + ratings), collection rows enriched (neighborhood, price, rating, image error tiles)
+- [x] Trips: pay-balance provider choice (Paystack/Monnify RadioGroup), deposit balance-due line, num-safe `_k()` on all money
+- [x] Wallet: withdraw validation (min ₦1,000, bank picked, ≤ available), set-default star + remove w/ confirm, num-safe `_wk()` everywhere
+- [x] Onboarding: Individual/Business toggle wired to `become-host`
+- [x] Admin: 20s auto-poll on Bookings + Disputes tabs; Inbox send failures surface a retry snackbar (was silent)
+- [x] Tests: backend 119/119 (new session33 spec), app 10/10, package 18/18; analyze clean everywhere
 ## Session 32 — OTP invalid root cause + canonical phones (verified)
 - [x] Root cause (DB proof): verify attempts used a DIFFERENT phone string than the request (challenge `attempt_count=0`, still live) — user re-typed the number between taps; server compared verbatim → 401
 - [x] Fix both ends: `src/common/phone.ts` `normPhone()` (+234/234/0 → 0-leading, strips separators) applied to signup, otp/request, otp/verify, login + team-invite lookup; Flutter `_normPhone` mirror + code trim in auth screen

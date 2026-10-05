@@ -4,6 +4,9 @@ import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 import '../core/api_client.dart';
 
+// Num-safe kobo formatting (PG SUM can arrive as int or double).
+String _k(dynamic v) => formatKobo(((v ?? 0) as num).toInt());
+
 // Trips (§7.5): Upcoming/Active/Past/Cancelled. Active stay reveals full address,
 // house rules, "I've arrived" (feeds payout clock §4.3). Past stay: soft review nudge.
 class TripsScreen extends ConsumerStatefulWidget {
@@ -76,8 +79,8 @@ class _TState extends ConsumerState<TripsScreen> {
     showDialog(context: context, builder: (ctx) => AlertDialog(
       title: Text('Receipt ${r['booking_code']}'),
       content: Text('${r['property']} · ${r['city']}\n${r['check_in']} → ${r['check_out']} · ${r['nights']} nights\n'
-        'Nightly ${formatKobo(r['nightly_rate_kobo'] ?? 0)} · cleaning ${formatKobo(r['cleaning_fee_kobo'] ?? 0)} · service ${formatKobo(r['service_fee_kobo'] ?? 0)}\n'
-        'Total ${formatKobo(r['total_amount_kobo'] ?? 0)}\nPayments: ${(r['payments'] as List).length}'),
+        'Nightly ${_k(r['nightly_rate_kobo'])} · cleaning ${_k(r['cleaning_fee_kobo'])} · service ${_k(r['service_fee_kobo'])}\n'
+        'Total ${_k(r['total_amount_kobo'])}\nPayments: ${(r['payments'] as List).length}'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
     ));
   }
@@ -160,10 +163,26 @@ class _TState extends ConsumerState<TripsScreen> {
     return trips.where((t) => inTab(t['status'] ?? '')).toList();
   }
 
-  Future<void> _payBalance(Map<String, dynamic> t) async {
+  Future<void> _payBalance(Map<String, dynamic> t) async {    var provider = 'paystack';
+    final go = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) => AlertDialog(
+        title: const Text('Pay balance'),
+        content: RadioGroup<String>(
+          groupValue: provider,
+          onChanged: (v) => setDlg(() => provider = v ?? 'paystack'),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final p in ['paystack', 'monnify'])
+              RadioListTile<String>(value: p,
+                title: Text(p == 'paystack' ? 'Paystack' : 'Monnify')),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continue'))],
+      ),
+    ));
+    if (go != true) return;
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
-      final r = await api.post("/bookings/${t['id']}/pay-balance", {'provider': 'paystack'});
+      final r = await api.post("/bookings/${t['id']}/pay-balance", {'provider': provider});
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Balance checkout: ${r['authorization_url'] ?? r['checkout_url'] ?? r['amount_kobo']}')));
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
@@ -240,9 +259,10 @@ class _TripCard extends StatelessWidget {
           StatusPill(status: status),
         ]),
         const SizedBox(height: 4),
-        Text('${formatKobo(t['total_amount_kobo'] ?? 0)}${t['payment_mode'] == 'deposit' ? ' · deposit ${formatKobo(t['deposit_amount_kobo'] ?? 0)}' : ''}',
-            style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
-        if (status == 'reserved_unpaid' && t['reservation_expires_at'] != null)
+        Text('${_k(t['total_amount_kobo'])}${t['payment_mode'] == 'deposit' ? ' · deposit ${_k(t['deposit_amount_kobo'])}' : ''}',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),        if (t['payment_mode'] == 'deposit' && t['balance_due_at'] != null)
+          Text('Balance auto-charges before ${t['balance_due_at']} — or pay now from the menu.',
+              style: const TextStyle(fontSize: 12, color: Colors.grey)),        if (status == 'reserved_unpaid' && t['reservation_expires_at'] != null)
           Text('Hold expires: ${t['reservation_expires_at']}', style: const TextStyle(fontSize: 12, color: ShortlefyColors.maroon)),
         if (status == 'reserved_unpaid')
           Text(t['owner_decision'] == 'approved' ? 'Owner approved — complete payment now.' : 'Awaiting owner approval.',

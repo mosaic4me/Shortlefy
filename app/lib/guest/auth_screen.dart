@@ -20,6 +20,7 @@ class _AuthState extends ConsumerState<AuthScreen> {
   final nameCtl = TextEditingController();
   bool ndpa = false;
   bool otpSent = false;
+  bool forgotSent = false;
   String err = '';
 
   void _authed(String token) {
@@ -56,6 +57,24 @@ class _AuthState extends ConsumerState<AuthScreen> {
     try {
       final r = await ref.read(apiProvider).post('/auth/login', {'email': emailCtl.text, 'password': passCtl.text});
       _authed(r['access_token']);
+    } catch (e) { setState(() => err = '$e'); }
+  }
+
+  // Forgot password over the phone-OTP channel (no email dependency in v1):
+  // Send code reuses the phone field above, then code + new password confirms.
+  Future<void> _forgotRequest() async {
+    try {
+      await ref.read(apiProvider).post('/auth/password-reset/request', {'phone_number': _normPhone(phoneCtl.text)});
+      setState(() { forgotSent = true; err = ''; });
+    } catch (e) { setState(() => err = '$e'); }
+  }
+
+  Future<void> _forgotConfirm() async {
+    try {
+      await ref.read(apiProvider).post('/auth/password-reset/confirm',
+          {'phone_number': _normPhone(phoneCtl.text), 'code': otpCtl.text.trim(), 'new_password': passCtl.text});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password reset — log in with the new password.')));
+      setState(() => forgotSent = false);
     } catch (e) { setState(() => err = '$e'); }
   }
 
@@ -113,6 +132,11 @@ class _AuthState extends ConsumerState<AuthScreen> {
             TextField(controller: passCtl, obscureText: true, decoration: const InputDecoration(hintText: 'Password')),
             const SizedBox(height: 8),
             ShortlefyButton(label: 'Log in', onPressed: _emailLogin, primary: false),
+            const SizedBox(height: 4),
+            // Forgot password: code goes to the PHONE number above, confirm
+            // with code + the new password typed in the Email password field.
+            TextButton(onPressed: _forgotRequest, child: const Text('Forgot password? Send reset code to my phone')),
+            if (forgotSent) Row(children: [Expanded(child: TextField(controller: otpCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'Reset code'))), IconButton(icon: const Icon(Icons.arrow_forward, color: ShortlefyColors.navy), onPressed: _forgotConfirm)]),
           ])),
         const SizedBox(height: 14),
         const SectionHeader(title: 'Social'),

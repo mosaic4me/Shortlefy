@@ -51,6 +51,35 @@ export class OwnersController {
     return { ...rows[0], stub: !verified };
   }
 
+  // Switch the default payout destination (verified accounts only).
+  @Post('bank-accounts/default')
+  async setDefaultBank(@Req() req: any, @Body() body: { bank_account_id: string }) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) throw new BadRequestException('become_host_first');
+    const bank = (await this.db.query(`SELECT * FROM owner_bank_accounts WHERE id=$1 AND owner_profile_id=$2`, [body.bank_account_id, owner.id])).rows[0];
+    if (!bank) throw new BadRequestException('bank_not_found');
+    if (!bank.is_verified) throw new BadRequestException('bank_not_verified');
+    await this.db.query(`UPDATE owner_bank_accounts SET is_default=false WHERE owner_profile_id=$1`, [owner.id]);
+    await this.db.query(`UPDATE owner_bank_accounts SET is_default=true WHERE id=$1`, [bank.id]);
+    await this.db.query(`UPDATE owner_profiles SET default_settlement_bank_id=$2 WHERE id=$1`, [owner.id, bank.id]);
+    return { ok: true, default_bank_id: bank.id };
+  }
+
+  // Remove a payout destination. Default cannot be removed while other banks
+  // exist (switch default first); last bank cannot be removed either.
+  @Post('bank-accounts/remove')
+  async removeBank(@Req() req: any, @Body() body: { bank_account_id: string }) {
+    const owner = (await this.db.query(`SELECT * FROM owner_profiles WHERE user_id=$1`, [req.user.sub])).rows[0];
+    if (!owner) throw new BadRequestException('become_host_first');
+    const bank = (await this.db.query(`SELECT * FROM owner_bank_accounts WHERE id=$1 AND owner_profile_id=$2`, [body.bank_account_id, owner.id])).rows[0];
+    if (!bank) throw new BadRequestException('bank_not_found');
+    const count = +(await this.db.query(`SELECT COUNT(*) AS n FROM owner_bank_accounts WHERE owner_profile_id=$1`, [owner.id])).rows[0].n;
+    if (count <= 1) throw new BadRequestException('last_bank_kept');
+    if (bank.is_default) throw new BadRequestException('default_bank_kept');
+    await this.db.query(`DELETE FROM owner_bank_accounts WHERE id=$1`, [bank.id]);
+    return { ok: true };
+  }
+
   @Post('accept-host-terms')
   async acceptTerms(@Req() req: any) {
     // Platform-level Host Terms acceptance (separate from per-property guest agreement).

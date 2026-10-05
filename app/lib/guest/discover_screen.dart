@@ -117,6 +117,34 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
   void _openDetail(Map<String, dynamic> p) => Navigator.push(context, MaterialPageRoute(
       builder: (_) => PropertyDetailScreen(id: p['id'], checkIn: inCtl.text, checkOut: outCtl.text, guests: int.tryParse(guestsCtl.text) ?? 2)));
 
+  // See All: every live result as compact rows in a sheet (never a dead tap).
+  void _seeAll() {
+    showModalBottomSheet(context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
+      builder: (ctx) => GlassPanel(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('${results.length} stays', style: ShortlefyType.headline(context, size: 18)),
+        const SizedBox(height: 8),
+        SizedBox(height: 380, child: ListView(children: [
+          for (final p in results)
+            ListTile(
+              leading: ((p['cover_url'] ?? p['first_photo']) != null)
+                  ? ClipRRect(borderRadius: BorderRadius.circular(10),
+                      child: Image.network(p['cover_url'] ?? p['first_photo'], width: 56, height: 56, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(width: 56, height: 56, color: ShortlefyColors.mist)))
+                  : Container(width: 56, height: 56, decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: ShortlefyColors.mist)),
+              title: Text('${p['title'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${p['neighborhood'] ?? ''} · ₦${(((p['base_nightly_rate_kobo'] ?? 0) as num) / 100).toStringAsFixed(0)}/night'),
+              trailing: (p['average_rating'] != null)
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.star, size: 14, color: ShortlefyColors.maroon),
+                      Text(' ${(p['average_rating'] as num).toStringAsFixed(1)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    ])
+                  : null,
+              onTap: () { Navigator.pop(ctx); _openDetail(Map<String, dynamic>.from(p)); },
+            ),
+        ])),
+      ])));
+  }
+
   // Curated collection sheet: the admin-picked set with tap-through to detail.
   void _openCollection(Map<String, dynamic> c) {
     final props = (c['properties'] as List? ?? []);
@@ -131,10 +159,20 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
           for (final p in props)
             ListTile(
               leading: ((p['photo'] ?? '') as String).isNotEmpty
-                  ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(p['photo'], width: 56, height: 56, fit: BoxFit.cover))
-                  : const Icon(Icons.photo),
-              title: Text(p['title'] ?? ''),
-              subtitle: Text('₦${((p['base_nightly_rate_kobo'] ?? 0) / 100).toStringAsFixed(0)}/night'),
+                  ? ClipRRect(borderRadius: BorderRadius.circular(10),
+                      child: Image.network(p['photo'], width: 56, height: 56, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(width: 56, height: 56, color: ShortlefyColors.mist)))
+                  : Container(width: 56, height: 56,
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: ShortlefyColors.mist),
+                      child: const Icon(Icons.photo, color: Colors.grey)),
+              title: Text(p['title'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${p['neighborhood'] ?? ''} · ₦${(((p['base_nightly_rate_kobo'] ?? 0) as num) / 100).toStringAsFixed(0)}/night'),
+              trailing: (p['average_rating'] != null)
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.star, size: 14, color: ShortlefyColors.maroon),
+                      Text(' ${(p['average_rating'] as num).toStringAsFixed(1)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    ])
+                  : null,
               onTap: () { Navigator.pop(ctx); _openDetail(Map<String, dynamic>.from(p)); },
             ),
         ])),
@@ -273,7 +311,7 @@ class _DiscoverState extends ConsumerState<DiscoverScreen> {
               // Featured photo card.
               if (hero != null) _FeaturedCard(hero: hero, onOpen: () => _openDetail(hero)),
               const SizedBox(height: 18),
-              SectionHeader(title: 'Recommendation', actionLabel: 'See All', onAction: () {}),
+              SectionHeader(title: 'Recommendation', actionLabel: 'See All', onAction: _seeAll),
               const SizedBox(height: 10),
               SizedBox(height: 150, child: ListView(scrollDirection: Axis.horizontal, children: [
                 for (final p in rail) _RailCard(p: Map<String, dynamic>.from(p), onOpen: () => _openDetail(Map<String, dynamic>.from(p))),

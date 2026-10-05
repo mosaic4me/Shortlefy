@@ -76,12 +76,15 @@ class _IState extends ConsumerState<InboxScreen> {
 
   Future<void> _send() async {
     if (openId == null || msgCtl.text.isEmpty) return;
+    final text = msgCtl.text;
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
-      await api.post('/conversations/$openId/messages', {'body': msgCtl.text});
+      await api.post('/conversations/$openId/messages', {'body': text});
       msgCtl.clear();
       _open(openId!);
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Message not sent — tap send to retry. ($e)')));
+    }
   }
 
   // Thread/message timestamp: HH:mm for today, "MMM d" for older. Guards null

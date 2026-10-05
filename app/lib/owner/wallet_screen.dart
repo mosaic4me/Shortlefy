@@ -4,6 +4,9 @@ import 'package:shortlefy_ui/shortlefy_ui.dart';
 import '../core/providers.dart';
 import '../core/api_client.dart';
 
+// Num-safe kobo formatting (PG SUM can arrive as int or double).
+String _wk(dynamic v) => formatKobo(((v ?? 0) as num).toInt());
+
 // Wallet (§8.7) on the unified standard: navy balance hero, withdraw action
 // (amount → verified bank → PIN → idempotent transfer with live tracking),
 // ledger, forecast, withdrawal history, bank management, PIN security.
@@ -48,10 +51,22 @@ class _WState extends ConsumerState<WalletScreen> {
   }
 
   Future<void> _withdraw() async {
-    if (bankId == null) return;
+    final kobo = ((double.tryParse(amountCtl.text) ?? 0) * 100).toInt();
+    if (kobo < 100000) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Minimum withdrawal is ₦1,000.')));
+      return;
+    }
+    if (bankId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pick a destination bank first.')));
+      return;
+    }
+    final available = ((b?['available_kobo'] ?? 0) as num).toInt();
+    if (kobo > available) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Amount exceeds your available balance.')));
+      return;
+    }
     final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
     try {
-      final kobo = ((double.tryParse(amountCtl.text) ?? 0) * 100).toInt();
       final r = await api.post('/wallet/withdraw', {
         'amount_kobo': kobo, 'bank_account_id': bankId, 'provider': provider,
         if (withdrawPinCtl.text.isNotEmpty) 'pin': withdrawPinCtl.text,
@@ -59,6 +74,32 @@ class _WState extends ConsumerState<WalletScreen> {
       });
       amountCtl.clear();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Withdrawal ${r['status']} — track it below.')));
+      _load();
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
+  Future<void> _defaultBank(String id) async {
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      await api.post('/owners/bank-accounts/default', {'bank_account_id': id});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Default payout bank updated.')));
+      setState(() => bankId = id);
+      _load();
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
+  Future<void> _removeBank(String id) async {
+    final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Remove this bank?'),
+      content: const Text('Payouts can no longer go here. The default and last-remaining banks are protected.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove'))],
+    ));
+    if (go != true) return;
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    try {
+      await api.post('/owners/bank-accounts/remove', {'bank_account_id': id});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bank removed.')));
+      if (bankId == id) setState(() => bankId = null);
       _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
@@ -87,9 +128,9 @@ class _WState extends ConsumerState<WalletScreen> {
                 decoration: BoxDecoration(color: ShortlefyColors.navy, borderRadius: BorderRadius.circular(22)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('Available now', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                  Text(formatKobo(b?['available_kobo'] ?? 0),
+                  Text(_wk(b?['available_kobo']),
                       style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
-                  Text('Pending ${formatKobo(b?['pending_kobo'] ?? 0)} · Held ${formatKobo(b?['held_kobo'] ?? 0)}',
+                  Text('Pending ${_wk(b?['pending_kobo'])} · Held ${_wk(b?['held_kobo'])}',
                       style: const TextStyle(color: Colors.white70, fontSize: 12)),
                 ])),
               const SizedBox(height: 14),
@@ -108,12 +149,12 @@ class _WState extends ConsumerState<WalletScreen> {
               const SizedBox(height: 14),
               const SectionHeader(title: 'Forecast'),
               const SizedBox(height: 8),
-              for (final f in forecast) Card(child: ListTile(title: Text('${f['booking_code']}'), subtitle: Text('releases ${f['available_at'] ?? 'after check-in'}'), trailing: Text(formatKobo(f['amount_kobo'] ?? 0)))),
+              for (final f in forecast) Card(child: ListTile(title: Text('${f['booking_code']}'), subtitle: Text('releases ${f['available_at'] ?? 'after check-in'}'), trailing: Text(_wk(f['amount_kobo'])))),
               const SizedBox(height: 14),
               const SectionHeader(title: 'Ledger'),
               const SizedBox(height: 8),
               for (final e in ledger.take(30)) ListTile(
-                title: Text("${e['entry_type']} ${formatKobo((e['amount_kobo'] ?? 0) as int)}"),
+                title: Text("${e['entry_type']} ${_wk(e['amount_kobo'])}"),
                 subtitle: Text('${e['status']}'),
                 trailing: _statusDot(e['status'] ?? ''),
               ),
@@ -121,7 +162,7 @@ class _WState extends ConsumerState<WalletScreen> {
               const SectionHeader(title: 'Withdrawals'),
               const SizedBox(height: 8),
               for (final w in withdrawals) Card(child: ListTile(
-                title: Text('${formatKobo(w['amount_kobo'] ?? 0)} → ${w['bank_name']}'),
+                title: Text('${_wk(w['amount_kobo'])} → ${w['bank_name']}'),
                 subtitle: Text('${w['provider']} · ${w['provider_transfer_code'] ?? 'queued'}'),
                 trailing: _statusDot(w['status'] ?? ''),
               )),
@@ -129,9 +170,17 @@ class _WState extends ConsumerState<WalletScreen> {
               const SectionHeader(title: 'Bank accounts'),
               const SizedBox(height: 8),
               for (final x in banks) ListTile(
-                title: Text('${x['bank_name']} ${x['account_number']}'),
+                title: Text('${x['bank_name']} ${x['account_number']}${x['is_default'] == true ? ' · DEFAULT' : ''}'),
                 subtitle: Text('${x['resolved_account_name'] ?? ''}'),
-                trailing: x['is_verified'] == true ? const Icon(Icons.verified, color: ShortlefyColors.navy) : const Text('unverified', style: TextStyle(color: Colors.orange)),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (x['is_verified'] == true) const Icon(Icons.verified, color: ShortlefyColors.navy)
+                  else const Text('unverified', style: TextStyle(color: Colors.orange)),
+                  if (x['is_default'] != true && x['is_verified'] == true)
+                    IconButton(icon: const Icon(Icons.star_border, color: ShortlefyColors.navy), tooltip: 'Set default',
+                        onPressed: () => _defaultBank(x['id'])),
+                  IconButton(icon: const Icon(Icons.delete_outline, color: Colors.grey), tooltip: 'Remove',
+                      onPressed: () => _removeBank(x['id'])),
+                ]),
               ),
               Row(children: [
                 Expanded(child: TextField(controller: bankCodeCtl, decoration: const InputDecoration(hintText: 'Bank code'))),

@@ -2,6 +2,7 @@ import { Body, Controller, Get, Inject, Param, Patch, Post, Req, UseGuards, BadR
 import { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module';
 import { JwtGuard } from '../auth/jwt.guard';
+import { StorageService } from '../storage/storage.service';
 
 // NDPA (§15.4): consent captured at signup; retention = active account + compliance
 // window; deletion-request flow. ID-document purge on handled deletion is executed
@@ -9,7 +10,7 @@ import { JwtGuard } from '../auth/jwt.guard';
 @Controller('account')
 @UseGuards(JwtGuard)
 export class AccountController {
-  constructor(@Inject(PG_POOL) private db: Pool) {}
+  constructor(@Inject(PG_POOL) private db: Pool, private storage: StorageService) {}
 
   @Post('deletion-request')
   async requestDeletion(@Req() req: any) {
@@ -27,7 +28,33 @@ export class AccountController {
   // Display currency is cosmetic only; all charges are NGN (§7.1).
   @Get('me')
   async me(@Req() req: any) {
-    return (await this.db.query(`SELECT id, phone_number, email, full_name, display_currency, display_language, identity_status FROM users WHERE id=$1`, [req.user.sub])).rows[0];
+    return (await this.db.query(`SELECT id, phone_number, email, full_name, profile_photo_url, display_currency, display_language, identity_status FROM users WHERE id=$1`, [req.user.sub])).rows[0];
+  }
+
+  // Display-name edit (profile screen). Trimmed, 2–80 chars, never blank.
+  @Patch('profile')
+  async editProfile(@Req() req: any, @Body() b: { full_name?: string }) {
+    const name = (b.full_name ?? '').trim();
+    if (!name || name.length < 2 || name.length > 80) throw new BadRequestException('bad_full_name');
+    const { rows } = await this.db.query(
+      `UPDATE users SET full_name=$2, updated_at=now() WHERE id=$1 RETURNING id, full_name, profile_photo_url`,
+      [req.user.sub, name]);
+    return rows[0];
+  }
+
+  // Avatar upload (multipart, photo ≤5MB) → MinIO/S3 → users.profile_photo_url.
+  @Post('avatar')
+  async uploadAvatar(@Req() req: any) {
+    const file = await req.file?.();
+    if (!file) throw new BadRequestException('file_required');
+    const buf: Buffer = await file.toBuffer();
+    if (buf.length > 5 * 1024 * 1024) throw new BadRequestException('file_too_large');
+    if (!/^image\//.test(file.mimetype ?? '')) throw new BadRequestException('image_only');
+    const safe = String(file.filename ?? 'avatar').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const key = `avatars/${req.user.sub}/${Date.now()}-${safe}`;
+    const url = await this.storage.putObject(key, buf, file.mimetype);
+    const { rows } = await this.db.query(`UPDATE users SET profile_photo_url=$2, updated_at=now() WHERE id=$1 RETURNING id, profile_photo_url`, [req.user.sub, url]);
+    return rows[0];
   }
 
   // Password change for email users (OTP covers phone users). Current password

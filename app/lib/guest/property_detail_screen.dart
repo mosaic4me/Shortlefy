@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
@@ -27,6 +28,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
   List<dynamic> similar = [];
   bool agreed = false;
   bool failed = false;
+  bool isSaved = false;
   int photoIndex = 0;
   final _galleryCtl = PageController();
 
@@ -63,8 +65,52 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
     } catch (_) {}
   }
 
-  Future<void> _contactHost() async {
-    // Schedule = open a real host thread (tour questions, date checks). Never a
+  // Share sheet: stay summary as copyable text (no dead icon, no fake links).
+  Future<void> _shareStay() async {
+    final price = '₦${(((p!['base_nightly_rate_kobo'] ?? 0) as num) / 100).toStringAsFixed(0)}/night';
+    final text = '${p!['title'] ?? 'Shortlefy stay'} — ${p!['neighborhood'] ?? ''}, ${p!['city'] ?? ''} · $price · sleeps ${p!['max_guests'] ?? ''}';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Stay details copied — paste anywhere to share.')));
+  }
+
+  // Wishlist board picker: choose the board instead of silently using the first.
+  Future<void> _saveToWishlist() async {
+    if (ref.read(sessionProvider) == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in to save stays to your wishlist.')));
+      return;
+    }
+    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
+    List boards = [];
+    try { boards = await api.get('/wishlist/boards') as List? ?? []; } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return;
+    }
+    if (!mounted) return;
+    if (boards.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Create a board in Wishlist first, then save this stay.')));
+      return;
+    }
+    final picked = await showModalBottomSheet<Map<String, dynamic>?>(context: context, backgroundColor: Colors.transparent,
+      builder: (ctx) => GlassPanel(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('Save to board', style: ShortlefyType.headline(context, size: 18)),
+        const SizedBox(height: 8),
+        for (final b in boards)
+          ListTile(
+            leading: Container(width: 40, height: 40,
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: ShortlefyColors.mist),
+              child: const Icon(Icons.favorite_border, color: ShortlefyColors.maroon)),
+            title: Text('${b['title'] ?? 'Board'}'),
+            onTap: () => Navigator.pop(ctx, Map<String, dynamic>.from(b as Map)),
+          ),
+      ])));
+    if (picked == null) return;
+    try {
+      await api.post("/wishlist/boards/${picked['id']}/items", {'property_id': widget.id});
+      if (mounted) { setState(() => isSaved = true); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved to ${picked['title']}.'))); }
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+
+  Future<void> _contactHost() async {    // Schedule = open a real host thread (tour questions, date checks). Never a
     // fake booking — conversations resolve the owner server-side.
     if (ref.read(sessionProvider) == null) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in to message your host.')));
@@ -149,7 +195,9 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                 child: Row(children: [
                   PhotoCircleButton(icon: Icons.arrow_back, onTap: () => Navigator.pop(context)),
                   const Spacer(),
-                  PhotoCircleButton(icon: Icons.more_vert, onTap: () {}),
+                  PhotoCircleButton(icon: isSaved ? Icons.favorite : Icons.favorite_border, onTap: _saveToWishlist),
+                  const SizedBox(width: 8),
+                  PhotoCircleButton(icon: Icons.share_outlined, onTap: _shareStay),
                 ]),
               ),
               if (media.length > 1)
@@ -268,24 +316,7 @@ class _PState extends ConsumerState<PropertyDetailScreen> {
                 SectionHeader(title: 'Reviews (${reviews.length} verified stays)'),
                 for (final r in reviews.take(5))
                   ListTile(title: Text(r['comment'] ?? ''), subtitle: Text('★ ${r['overall_rating']} · clean ${r['cleanliness']} · accur ${r['accuracy']} · comm ${r['communication']} · loc ${r['location_rating']} · val ${r['value']}')),
-                TextButton(onPressed: () async {
-                  if (ref.read(sessionProvider) == null) {
-                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in to save stays to your wishlist.')));
-                    return;
-                  }
-                  try {
-                    final api = ref.read(apiProvider)..token = ref.read(sessionProvider);
-                    final boards = await api.get('/wishlist/boards') as List? ?? [];
-                    if (!context.mounted) return;
-                    if (boards.isEmpty) {
-                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Create a board in Wishlist first, then save this stay.')));
-                      return;
-                    }
-                    final b = boards.first;
-                    await api.post("/wishlist/boards/${b['id']}/items", {'property_id': widget.id});
-                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to wishlist.')));
-                  } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
-                }, child: const Text('Save to wishlist')),
+                TextButton(onPressed: _saveToWishlist, child: Text(isSaved ? 'Saved ♥ — tap to move boards' : 'Save to wishlist')),
                 const SizedBox(height: 14),
                 // Similar stays (§7.3): same-city inventory, self excluded.
                 if (similar.isNotEmpty) ...[

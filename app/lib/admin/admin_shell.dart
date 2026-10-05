@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shortlefy_ui/shortlefy_ui.dart';
@@ -26,6 +28,24 @@ class _AState extends ConsumerState<AdminShell> {
   List<dynamic> deletions = [];
   List<dynamic> overrides = [];
   final replyCtl = TextEditingController();
+  Timer? _poll;
+
+  // Live tabs (bookings monitor, disputes queue) re-pull every 20s while
+  // visible — new reservations and dispute filings appear without tab-hopping.
+  void _armPoll() {
+    _poll?.cancel();
+    if (i == 1 || i == 2) {
+      _poll = Timer.periodic(const Duration(seconds: 20), (_) { if (mounted) _load(i); });
+    }
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    replyCtl.dispose(); reasonCtl.dispose(); resolutionCtl.dispose();
+    keyCtl.dispose(); valCtl.dispose(); userQCtl.dispose();
+    super.dispose();
+  }
 
   Future<void> _timeseries() async {
     if (series.isNotEmpty) return;
@@ -134,7 +154,7 @@ class _AState extends ConsumerState<AdminShell> {
     }
   }
 
-  @override void initState() { super.initState(); _load(0); }
+  @override void initState() { super.initState(); _load(0); _armPoll(); }
 
   @override
   Widget build(BuildContext context) {
@@ -144,7 +164,7 @@ class _AState extends ConsumerState<AdminShell> {
       backgroundColor: ShortlefyColors.canvas,
       appBar: AppBar(title: Text('Admin Console', style: ShortlefyType.headline(context, size: 20))),
       body: Row(children: [
-        NavigationRail(selectedIndex: i, onDestinationSelected: (v) { setState(() => i = v); _load(v); },
+        NavigationRail(selectedIndex: i, onDestinationSelected: (v) { setState(() => i = v); _load(v); _armPoll(); },
           destinations: const [
             NavigationRailDestination(icon: Icon(Icons.verified), label: Text('Verify')),
             NavigationRailDestination(icon: Icon(Icons.monitor), label: Text('Bookings')),
